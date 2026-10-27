@@ -76,6 +76,12 @@ abstract class Report
         ];
     }
 
+    /** Reports about a module are offered only to users who may see that module. */
+    public function availableTo(User $user): bool
+    {
+        return true;
+    }
+
     /** Filters supported in addition to organisation and date range. */
     public function statusFilter(): ?string
     {

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AlertController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CableIncidentController;
 use App\Http\Controllers\Api\CableLineController;
 use App\Http\Controllers\Api\CableSegmentController;
 use App\Http\Controllers\Api\CableTypeController;
@@ -59,7 +60,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('cable-segments/{cableSegment}/geometry', [CableSegmentController::class, 'clearGeometry']);
 
     // Map
+    Route::get('incidents/summary', [CableIncidentController::class, 'summary']);
+    Route::apiResource('incidents', CableIncidentController::class)->only(['index', 'store', 'show', 'update'])
+        ->names('incidents');
+    Route::post('incidents/{incident}/review', [CableIncidentController::class, 'review'])->name('incidents.review');
+
     Route::get('map/features', [MapController::class, 'features']);
+    Route::get('map/incidents', [MapController::class, 'incidents']);
     Route::get('map/missing-geometry', [MapController::class, 'missingGeometry']);
     Route::get('map/export', [MapController::class, 'export'])->middleware('throttle:exports');
     Route::post('map/import', [MapController::class, 'import'])->middleware('throttle:uploads');

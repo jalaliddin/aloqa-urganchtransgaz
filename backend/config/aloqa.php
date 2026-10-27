@@ -30,6 +30,8 @@ return [
             'min_lng' => 55.0, 'max_lng' => 74.0,
         ],
         'max_vertices' => 20000,
+        // A stolen part is drawn along its segment's route: vertices may stray at most this far from it
+        'incident_max_offset_m' => (float) env('INCIDENT_MAX_OFFSET_M', 50),
         // Geometry change is "suspicious" when length changes by more than this share…
         'suspicious_length_change_percent' => 25,
         // …or when the geometry centre moves further than this

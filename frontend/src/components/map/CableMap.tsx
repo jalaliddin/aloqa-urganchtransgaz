@@ -8,9 +8,10 @@ import 'leaflet/dist/leaflet.css'
 import { Box, Loader, Paper } from '@mantine/core'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LayerGroup, LayersControl, MapContainer, TileLayer, useMap, useMapEvents, WMSTileLayer } from 'react-leaflet'
-import type { Geometry, MapFeature, MapFeatureProperties } from '@/api/types'
-import { useMeta } from '@/lib/meta'
+import type { Geometry, IncidentFeature, IncidentFeatureProperties, MapFeature, MapFeatureProperties } from '@/api/types'
+import { useEnum, useMeta } from '@/lib/meta'
 import { availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer, type BaseLayerDef, type BaseLayerKey } from './baseLayers'
+import { INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
 import { useFeatureColor, type ColorMode } from './mapColors'
 
 export interface GeometryEditState {
@@ -20,6 +21,8 @@ export interface GeometryEditState {
   onChange: (geometry: Geometry | null) => void
   /** Increment to start drawing an additional line */
   drawToken: number
+  /** Keep the segment's own route on screen (drawing a part along it rather than redrawing it) */
+  keepSegmentVisible?: boolean
 }
 
 interface CableMapProps {
@@ -38,6 +41,10 @@ interface CableMapProps {
   children?: ReactNode
   height?: number | string
   ariaLabel?: string
+  /** Stolen / missing parts, drawn as their own layer above the routes */
+  incidents?: IncidentFeature[]
+  selectedIncidentId?: number | null
+  onSelectIncident?: (properties: IncidentFeatureProperties) => void
 }
 
 /** Keeps the latest value in a ref without writing to it during render. */
@@ -161,6 +168,77 @@ function FeatureLayer({
       group.remove()
     }
   }, [features, colorOf, selectedLineId, selectedSegmentId, hiddenSegmentId, casing, map, renderer])
+
+  return null
+}
+
+/**
+ * Stolen / missing parts in their own pane above the routes: a dark outline, the status pattern and a pin
+ * with a glyph at the start (short parts stay findable when zoomed out). The routes themselves are untouched.
+ */
+function IncidentLayer({
+  incidents, selectedId, onSelect,
+}: {
+  incidents: IncidentFeature[]
+  selectedId?: number | null
+  onSelect?: (p: IncidentFeatureProperties) => void
+}) {
+  const map = useMap()
+  const statuses = useEnum('incident_status')
+  const onSelectRef = useLatest(onSelect)
+  const renderer = useMemo(() => {
+    if (!map.getPane('incidents')) map.createPane('incidents').style.zIndex = '450'
+    return L.canvas({ pane: 'incidents', padding: 0.5, tolerance: 6 })
+  }, [map])
+
+  useEffect(() => {
+    const group = L.layerGroup()
+
+    incidents.forEach((feature) => {
+      const p = feature.properties
+      const style = INCIDENT_STYLE[p.status]
+      const selected = p.incident_id === selectedId
+      const latlngs = toLatLngs(feature.geometry)
+      const label = statuses.label(p.status)
+      const select = (event: L.LeafletEvent) => {
+        L.DomEvent.stopPropagation(event)
+        onSelectRef.current?.(p)
+      }
+
+      L.polyline(latlngs, {
+        renderer, color: selected ? SIGNAL : INCIDENT_OUTLINE, weight: style.weight + (selected ? 7 : 4), opacity: 0.9, interactive: false, lineCap: 'round',
+      }).addTo(group)
+      const line = L.polyline(latlngs, { renderer, color: style.color, weight: style.weight, dashArray: style.dashArray, lineCap: 'butt' })
+      line.bindTooltip(
+        `<strong>${escapeHtml(p.number)}</strong> — ${escapeHtml(label)}<br/>${escapeHtml(p.registry_number)}, ${escapeHtml(p.segment_code)}${p.is_demo ? '<br/><em>DEMO</em>' : ''}`,
+        { sticky: true, direction: 'top' },
+      )
+      line.on('click', select)
+      line.addTo(group)
+
+      const start = latlngs[0]?.[0]
+      if (start) {
+        const pin = L.marker(start, {
+          icon: L.divIcon({
+            className: `incident-pin incident-pin--${p.status}${selected ? ' incident-pin--selected' : ''}`,
+            html: `<span aria-hidden="true">${style.glyph}</span>`,
+            iconSize: [22, 22],
+          }),
+          keyboard: true,
+          title: `${p.number} — ${label}`,
+          alt: `${p.number}: ${label}`,
+          zIndexOffset: selected ? 1000 : 500,
+        })
+        pin.on('click', select)
+        pin.addTo(group)
+      }
+    })
+
+    group.addTo(map)
+    return () => {
+      group.remove()
+    }
+  }, [incidents, selectedId, statuses, map, renderer, onSelectRef])
 
   return null
 }
@@ -316,7 +394,7 @@ function escapeHtml(value: string): string {
 
 export function CableMap({
   features, colorBy, selectedLineId, selectedSegmentId, onSelect, onViewChange, fitKey, editing, loading,
-  showPegs = true, children, height = '100%', ariaLabel = 'Kabel trassalari xaritasi',
+  showPegs = true, children, height = '100%', ariaLabel = 'Kabel trassalari xaritasi', incidents, selectedIncidentId, onSelectIncident,
 }: CableMapProps) {
   const { data: meta } = useMeta()
   // The user's last choice (remembered across pages); resolved against what the settings currently offer
@@ -396,10 +474,13 @@ export function CableMap({
           selectedLineId={selectedLineId}
           selectedSegmentId={selectedSegmentId}
           onSelect={editing ? undefined : onSelect}
-          hiddenSegmentId={editing?.segmentId}
+          hiddenSegmentId={editing && !editing.keepSegmentVisible ? editing.segmentId : undefined}
           casing={base.imagery}
         />
         {showPegs && !editing && <PegLayer features={features} onSelect={onSelect} />}
+        {incidents && incidents.length > 0 && (
+          <IncidentLayer incidents={incidents} selectedId={selectedIncidentId} onSelect={editing ? undefined : onSelectIncident} />
+        )}
         <FitBounds features={features} selectedLineId={selectedLineId} fitKey={fitKey} />
         {editing && <GeometryEditor key={editing.segmentId} editing={editing} color={base.imagery ? SIGNAL : NAVY} />}
       </MapContainer>

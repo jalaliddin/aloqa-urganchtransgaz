@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Models\Alert;
 use App\Models\Approval;
+use App\Models\CableIncident;
+use App\Models\CableIncidentReview;
 use App\Models\CableLine;
 use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
@@ -62,6 +64,8 @@ class AppServiceProvider extends ServiceProvider
             'cable_type' => CableType::class,
             'cable_metal_composition' => CableMetalComposition::class,
             'metal_mass_calculation' => MetalMassCalculation::class,
+            'cable_incident' => CableIncident::class,
+            'cable_incident_review' => CableIncidentReview::class,
         ]);
 
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());

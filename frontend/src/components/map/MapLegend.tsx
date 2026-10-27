@@ -1,6 +1,9 @@
 import { Collapse, Group, Paper, SegmentedControl, Select, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react'
+import type { IncidentStatus } from '@/api/types'
+import { useEnum } from '@/lib/meta'
+import { INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
 import { COLOR_MODES, useFeatureColor, type ColorMode } from './mapColors'
 
 interface MapLegendProps {
@@ -8,11 +11,14 @@ interface MapLegendProps {
   onModeChange: (mode: ColorMode) => void
   /** Collapsed legends leave more of a small map visible */
   defaultOpened?: boolean
+  /** Incident statuses currently shown on the map (their own legend block) */
+  incidentStatuses?: IncidentStatus[]
 }
 
 /** Legend with text labels (colour is never the only cue) and the colouring mode switch. */
-export function MapLegend({ mode, onModeChange, defaultOpened = true }: MapLegendProps) {
+export function MapLegend({ mode, onModeChange, defaultOpened = true, incidentStatuses = [] }: MapLegendProps) {
   const { legend } = useFeatureColor(mode)
+  const incidentLabels = useEnum('incident_status')
   const narrow = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false })
   const [opened, { toggle }] = useDisclosure(defaultOpened)
   const modeLabel = COLOR_MODES.find((m) => m.value === mode)?.label
@@ -29,6 +35,25 @@ export function MapLegend({ mode, onModeChange, defaultOpened = true }: MapLegen
       </UnstyledButton>
       <Collapse expanded={opened}>
         <Stack gap={8}>
+          {incidentStatuses.length > 0 && (
+            <Stack gap={4} aria-label="O'g'irlik va kamomad hodisalari">
+              <Text size="xs" fw={600}>
+                O'g'irlik va kamomad
+              </Text>
+              {incidentStatuses.map((status) => (
+                <Group key={status} gap={8} wrap="nowrap">
+                  <svg width="22" height="10" aria-hidden style={{ flexShrink: 0 }}>
+                    <line x1="1" y1="5" x2="21" y2="5" stroke={INCIDENT_OUTLINE} strokeWidth="7" strokeLinecap="round" />
+                    <line x1="1" y1="5" x2="21" y2="5" stroke={INCIDENT_STYLE[status].color} strokeWidth="4" strokeDasharray={INCIDENT_STYLE[status].dashArray?.replace(/\d+/g, (n) => String(Math.max(2, Math.round(Number(n) / 2))))} />
+                  </svg>
+                  <span aria-hidden className={`incident-pin incident-pin--${status}`} style={{ width: 16, height: 16, fontSize: 10, flexShrink: 0 }}>
+                    {INCIDENT_STYLE[status].glyph}
+                  </span>
+                  <Text size="xs">{incidentLabels.label(status)}</Text>
+                </Group>
+              ))}
+            </Stack>
+          )}
           {narrow ? (
             <Select
               size="xs"

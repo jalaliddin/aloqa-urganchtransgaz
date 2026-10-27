@@ -11,6 +11,9 @@ const CableLineDetailPage = lazy(() => import('./pages/registry/CableLineDetailP
 const CableLineFormPage = lazy(() => import('./pages/registry/CableLineFormPage'))
 const CableTypesPage = lazy(() => import('./pages/registry/CableTypesPage'))
 const MapPage = lazy(() => import('./pages/map/MapPage'))
+const IncidentsPage = lazy(() => import('./pages/incidents/IncidentsPage'))
+const IncidentFormPage = lazy(() => import('./pages/incidents/IncidentFormPage'))
+const IncidentDetailPage = lazy(() => import('./pages/incidents/IncidentDetailPage'))
 const InspectionsPage = lazy(() => import('./pages/inspections/InspectionsPage'))
 const InspectionFormPage = lazy(() => import('./pages/inspections/InspectionFormPage'))
 const InspectionDetailPage = lazy(() => import('./pages/inspections/InspectionDetailPage'))
@@ -54,6 +57,16 @@ export const router = createBrowserRouter([
         ],
       },
       { path: 'map', handle: crumb('Xarita'), element: guard(['cable_lines.view'], <MapPage />) },
+      {
+        path: 'incidents',
+        handle: crumb("O'g'irlik va kamomad"),
+        children: [
+          { index: true, element: guard(['incidents.view'], <IncidentsPage />) },
+          { path: 'new', handle: crumb('Hodisani qayd etish'), element: guard(['incidents.manage'], <IncidentFormPage />) },
+          { path: ':id', handle: crumb('Hodisa'), element: guard(['incidents.view'], <IncidentDetailPage />) },
+          { path: ':id/edit', handle: crumb('Tahrirlash'), element: guard(['incidents.manage'], <IncidentFormPage />) },
+        ],
+      },
       {
         path: 'inspections',
         handle: crumb('Inventarizatsiya'),

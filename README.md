@@ -85,6 +85,8 @@ cd frontend && npx playwright install chromium && E2E_BASE_URL=http://localhost:
 # yoki o'rnatilgan Google Chrome bilan:  E2E_CHANNEL=chrome npx playwright test
 ```
 
+E2E har bir demo foydalanuvchi sessiyasini qayta ishlatadi — nginx'dagi login cheklovi (brute-force himoyasi) to'liq to'plamda
+ham ishlamay qolmaydi. O'g'irlik/kamomad testlari demo ma'lumotlarni faqat o'qiydi (hodisalar o'chirilmaydi).
 E2E xaritada trassa chizib saqlaydi, so'ng uni API orqali (sabab bilan, auditga yozilib) o'chiradi — testni qayta ishga
 tushirish mumkin. DEMO holatni to'liq tiklash: `docker compose exec backend php artisan migrate:fresh --seed --force`
 (faqat lokal muhitda!).
@@ -280,6 +282,15 @@ sun'iy yo'ldosh va gibrid qatlamlar o'chadi.
   tanlanadi; tanlov brauzerda eslab qolinadi va barcha xaritalarga qo'llanadi. Tasvir ustida trassalar oq hoshiya bilan,
   tahrirlanayotgan geometriya esa sariq rangda chiziladi.
 - **"Aloqa tizimida ishlatilmaydi"** — faqat dalil + hujjat bilan, tasdiqlangan inventarizatsiya orqali.
+- **O'g'irlik va kamomad** (`O'g'irlik va kamomad` menyusi, liniya sahifasidagi tab, xarita qatlami): kabelning yo'qolgan qismi
+  asosiy liniyaning uchastkasiga bog'lab alohida yozuv sifatida qayd etiladi — uzunligi, uchastka trassasi bo'ylab geometriyasi
+  (trassadan `INCIDENT_MAX_OFFSET_M` dan uzoqlashmaydi), kabel turi, mas'ul shaxs, hujjatlari (turi, raqami, sanasi, bergan tashkilot).
+  Uch holat aralashtirilmaydi: **aniqlashtirilishi kerak bo'lgan kamomad**, **gumon qilinayotgan o'g'irlik** va **hujjat bilan
+  tasdiqlangan o'g'irlik**. Oxirgisiga faqat asoslovchi hujjat (hodisa / solishtirma dalolatnomasi, vakolatli organ javobi, qaror)
+  ilova qilingach, yozuvni qayd etmagan vakolatli shaxs tekshiruvi bilan o'tiladi; har bir qaror sababi bilan saqlanadi. Uzunlik
+  yoki ombor farqidan tizim o'zi "o'g'irlik" belgilamaydi. Yo'qolgan qism demontaj qilingan yoki omborga qabul qilingan miqdorga
+  qo'shilmaydi, uchastkada ikki marta hisoblanmaydi (uzunlik uchastkaning qolgan qismidan oshmaydi; demontaj bilan ustma-ust
+  tushsa — nomuvofiqlik), hisobiy metall miqdori alohida hisobotda. Hujjati yo'q yozuvlar nomuvofiqlik sifatida qayd etiladi.
 - **Kabel turi** liniya kiritilganda `Kabel turlari va metall tarkibi` ma'lumotnomasidan majburiy tanlanadi (marka va tavsif
   qo'lda yozilmaydi; yangi liniyaga faqat faol tur). Tur o'zgarsa, nazariy massa hisob-kitob tarixiga yoziladi.
   Kabel turlari kesimidagi statistika — dashboard, `Hisobotlar → Kabel turlari kesimida` (Excel/CSV) va kabel turlari

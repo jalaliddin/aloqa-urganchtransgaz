@@ -31,3 +31,11 @@ test('registry table scrolls inside its container on phones', async ({ page }) =
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(1)
 })
+
+test('incident register fits a phone screen', async ({ page }) => {
+  await login(page, 'rahbar')
+  await page.goto('/incidents')
+  await expect(page.getByText('HD-2026-0001')).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
+})

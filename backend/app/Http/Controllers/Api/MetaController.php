@@ -23,6 +23,7 @@ class MetaController extends Controller
         Enums\WarehouseTransactionStatus::class, Enums\DismantlingEventType::class, Enums\AlertType::class,
         Enums\AlertSeverity::class, Enums\AlertStatus::class, Enums\Metal::class, Enums\CompositionSourceType::class,
         Enums\CompositionStatus::class, Enums\MetalCalculationTrigger::class,
+        Enums\IncidentStatus::class, Enums\IncidentVerificationStatus::class, Enums\IncidentReviewDecision::class,
     ];
 
     public function __invoke(SettingsService $settings): JsonResponse

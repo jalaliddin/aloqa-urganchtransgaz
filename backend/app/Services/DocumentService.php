@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\DocumentType;
 use App\Models\Approval;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
@@ -35,12 +36,13 @@ final class DocumentService
         'material_receipt' => ['model' => MaterialReceipt::class, 'ability' => 'attachDocuments'],
         'warehouse_transaction' => ['model' => WarehouseTransaction::class, 'ability' => 'attachDocuments'],
         'cable_type' => ['model' => CableType::class, 'ability' => 'attachDocuments'],
+        'cable_incident' => ['model' => CableIncident::class, 'ability' => 'attachDocuments'],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{type: string, title: string, number?: string|null, document_date?: string|null, description?: string|null}  $meta
+     * @param  array{type: string, title: string, number?: string|null, document_date?: string|null, issued_by?: string|null, description?: string|null}  $meta
      */
     public function store(UploadedFile $file, Model $attachable, array $meta, User $user): Document
     {
@@ -58,6 +60,7 @@ final class DocumentService
             'title' => $meta['title'],
             'number' => $meta['number'] ?? null,
             'document_date' => $meta['document_date'] ?? null,
+            'issued_by' => $meta['issued_by'] ?? null,
             'description' => $meta['description'] ?? null,
             'disk' => $disk,
             'path' => $path,

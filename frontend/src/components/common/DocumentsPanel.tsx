@@ -139,6 +139,7 @@ export function DocumentsPanel({ documentableType, documentableId, canUpload, su
                       {doc.number ?? '—'}
                       <Text size="xs" c="dimmed">
                         {formatDate(doc.document_date)}
+                        {doc.issued_by ? `, ${doc.issued_by}` : ''}
                       </Text>
                     </Table.Td>
                   )}
@@ -204,7 +205,7 @@ interface UploadFormProps {
 
 function UploadForm({ documentableType, documentableId, typeOptions, defaultType, maxKb, extensions, onUploaded }: UploadFormProps) {
   const form = useForm({
-    initialValues: { file: null as File | null, type: defaultType ?? '', title: '', number: '', document_date: null as string | null },
+    initialValues: { file: null as File | null, type: defaultType ?? '', title: '', number: '', document_date: null as string | null, issued_by: '', description: '' },
     validate: {
       file: (f) => (!f ? 'Faylni tanlang' : f.size > maxKb * 1024 ? `Fayl hajmi ${Math.round(maxKb / 1024)} MB dan oshmasligi kerak` : null),
       type: (v) => (!v ? 'Hujjat turini tanlang' : null),
@@ -222,6 +223,8 @@ function UploadForm({ documentableType, documentableId, typeOptions, defaultType
       body.append('title', values.title.trim())
       if (values.number) body.append('number', values.number)
       if (values.document_date) body.append('document_date', values.document_date)
+      if (values.issued_by.trim()) body.append('issued_by', values.issued_by.trim())
+      if (values.description.trim()) body.append('description', values.description.trim())
       return api.post('/documents', body)
     },
     onSuccess: () => {
@@ -250,6 +253,8 @@ function UploadForm({ documentableType, documentableId, typeOptions, defaultType
               <TextInput label="Raqami" {...form.getInputProps('number')} />
               <DateInput label="Sanasi" valueFormat="DD.MM.YYYY" clearable maxDate={new Date()} {...form.getInputProps('document_date')} />
             </Group>
+            <TextInput label="Bergan tashkilot" placeholder="Masalan: tuman IIB, komissiya" {...form.getInputProps('issued_by')} />
+            <TextInput label="Izoh" {...form.getInputProps('description')} />
           </SimpleGrid>
           <ApiErrorAlert error={upload.error} />
           <Group justify="flex-end">

@@ -9,6 +9,7 @@ const uz = {
     dashboard: 'Dashboard',
     registry: 'Kabel liniyalari reyestri',
     map: 'Interaktiv xarita',
+    incidents: "O'g'irlik va kamomad",
     inspections: 'Inventarizatsiya',
     dismantling: 'Demontaj topshiriqlari',
     materials: 'Materiallar va ombor',

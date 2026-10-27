@@ -1,14 +1,15 @@
 import {
-  Alert, Badge, Box, Button, Drawer, FileInput, Group, Menu, Modal, Paper, ScrollArea, Select, Stack, Table, Text, TextInput,
+  Alert, Badge, Box, Button, Drawer, FileInput, Group, Menu, Modal, Paper, Popover, ScrollArea, Select, Stack, Table, Text, TextInput,
 } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import {
-  IconAdjustments, IconAlertTriangle, IconDeviceFloppy, IconDots, IconDownload, IconMapPinOff, IconPencil, IconPlus, IconTrash, IconUpload, IconX,
+  IconAdjustments, IconAlertTriangle, IconDeviceFloppy, IconDots, IconDownload, IconMapPinOff, IconPencil, IconPlus, IconShieldExclamation, IconTrash,
+  IconUpload, IconX,
 } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, downloadFile } from '@/api/client'
-import type { CableSegment, Geometry } from '@/api/types'
+import type { CableSegment, Geometry, IncidentStatus } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { notifyError, notifySuccess } from '@/components/common/notify'
 import { ReasonModal } from '@/components/common/ReasonModal'
@@ -18,8 +19,12 @@ import { CableMap } from '@/components/map/CableMap'
 import { MapLegend } from '@/components/map/MapLegend'
 import type { ColorMode } from '@/components/map/mapColors'
 import { SelectedLinePanel } from '@/components/map/SelectedLinePanel'
-import { cleanParams, useMapFeatures, useMissingGeometry } from '@/components/map/useMapFeatures'
+import { cleanParams, useMapFeatures, useMapIncidents, useMissingGeometry } from '@/components/map/useMapFeatures'
+import { IncidentLayerFilter } from '@/components/incidents/IncidentLayerFilter'
+import { SelectedIncidentPanel } from '@/components/incidents/SelectedIncidentPanel'
+import { INCIDENT_MAP_STATUSES } from '@/components/map/incidentStyle'
 import { formatLength } from '@/lib/format'
+import { approxLength } from '@/lib/geometry'
 import { useUrlFilters } from '@/lib/useUrlFilters'
 
 interface EditState {
@@ -28,7 +33,9 @@ interface EditState {
   drawToken: number
 }
 
-const MAP_RESERVED = ['selected', 'segment', 'view', 'page', 'per_page', 'tab', 'color', 'edit']
+const MAP_RESERVED = ['selected', 'segment', 'view', 'page', 'per_page', 'tab', 'color', 'edit', 'incidents', 'incident']
+
+const INCIDENT_CHOICES: IncidentStatus[] = ['confirmed', 'suspected', 'shortage', 'dismissed']
 
 export default function MapPage() {
   const { can } = useAuth()
@@ -46,6 +53,14 @@ export default function MapPage() {
   const selectedLineId = getParam('selected') ? Number(getParam('selected')) : null
   const selectedSegmentId = getParam('segment') ? Number(getParam('segment')) : null
   const colorBy = (getParam('color') as ColorMode | null) ?? 'dismantling_status'
+  const selectedIncidentId = getParam('incident') ? Number(getParam('incident')) : null
+  // Stolen / missing parts: open statuses by default; "none" hides the layer
+  const incidentParam = getParam('incidents')
+  const incidentStatuses = can('incidents.view')
+    ? incidentParam === null
+      ? INCIDENT_MAP_STATUSES
+      : INCIDENT_CHOICES.filter((s) => incidentParam.split(',').includes(s))
+    : []
 
   // With an active filter / search the whole matching set is loaded (so results outside the view are found);
   // otherwise only the visible area is requested.
@@ -53,6 +68,8 @@ export default function MapPage() {
   const filtered = Object.keys(activeFilters).length > 0
   const features = useMapFeatures(filters, filtered ? null : bbox, filtered || bbox !== null)
   const missing = useMissingGeometry(filters)
+  const setIncidentStatuses = (next: IncidentStatus[]) => setParam('incidents', next.length === 0 ? 'none' : next.join(','))
+  const incidents = useMapIncidents({ status: incidentStatuses, bbox: filtered ? null : bbox }, filtered || bbox !== null)
 
   // The line selected on arrival (e.g. "Xaritada" from the registry) is loaded regardless of the viewport
   const [initialLineId] = useState(selectedLineId)
@@ -115,6 +132,12 @@ export default function MapPage() {
           ? `Filtrga mos ${features.data?.features.length ?? 0} ta uchastka xaritada.`
           : "Filtr bo'lmasa, faqat ko'rinib turgan hudud yuklanadi."}
       </Text>
+      {can('incidents.view') && isMobile && (
+        <IncidentLayerFilter
+          value={incidentStatuses}
+          onChange={setIncidentStatuses}
+        />
+      )}
     </Stack>
   )
 
@@ -164,8 +187,16 @@ export default function MapPage() {
         selectedLineId={selectedLineId}
         selectedSegmentId={selectedSegmentId}
         onSelect={(p) => {
+          setParam('incident', null)
           setParam('selected', p.line_id)
           setParam('segment', p.segment_id)
+        }}
+        incidents={incidents.data}
+        selectedIncidentId={selectedIncidentId}
+        onSelectIncident={(p) => {
+          setParam('selected', null)
+          setParam('segment', null)
+          setParam('incident', p.incident_id)
         }}
         onViewChange={setBbox}
         fitKey={fitKey}
@@ -222,26 +253,47 @@ export default function MapPage() {
                   GeoJSON import
                 </Button>
               )}
+              {can('incidents.view') && (
+                <Popover position="bottom-start" shadow="md" withinPortal>
+                  <Popover.Target>
+                    <Button size="xs" variant="white" leftSection={<IconShieldExclamation size={14} />}>
+                      O'g'irlik va kamomad qatlami ({incidentStatuses.length})
+                    </Button>
+                  </Popover.Target>
+                  <Popover.Dropdown>
+                    <IncidentLayerFilter value={incidentStatuses} onChange={setIncidentStatuses} />
+                  </Popover.Dropdown>
+                </Popover>
+              )}
             </>
           )}
         </Group>
 
-        {/* Desktop filter panel */}
-        {!isMobile && (
-          <Paper pos="absolute" top={56} left={10} w={320} p="sm" shadow="sm" style={{ zIndex: 500, maxHeight: 'calc(100% - 140px)', overflowY: 'auto' }}>
-            {filterPanel}
-          </Paper>
+        {/* Desktop: filters above the legend in one column, so they never overlap; the filters scroll when space runs out */}
+        {!isMobile ? (
+          <Stack pos="absolute" top={56} bottom={24} left={10} w={320} gap="sm" justify="space-between" style={{ zIndex: 500, pointerEvents: 'none' }}>
+            <Paper p="sm" shadow="sm" style={{ pointerEvents: 'auto', minHeight: 0, flexShrink: 1, overflowY: 'auto' }}>
+              {filterPanel}
+            </Paper>
+            <Box style={{ pointerEvents: 'auto', flexShrink: 0, maxHeight: '60%', overflowY: 'auto' }}>
+              <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} incidentStatuses={incidentStatuses} />
+            </Box>
+          </Stack>
+        ) : (
+          <Box pos="absolute" bottom={24} left={10} style={{ zIndex: 500 }}>
+            <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} defaultOpened={false} incidentStatuses={incidentStatuses} />
+          </Box>
         )}
 
-        {/* Legend */}
-        <Box pos="absolute" bottom={24} left={10} style={{ zIndex: 500 }}>
-          <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} defaultOpened={!isMobile} />
-        </Box>
-
         {/* Selected line / edit bar (right side on desktop) */}
-        {!isMobile && (selectedLineId || editing) && (
+        {!isMobile && (selectedLineId || editing || selectedIncidentId) && (
           <Stack pos="absolute" top={56} right={10} w={360} gap="sm" style={{ zIndex: 500, maxHeight: 'calc(100% - 80px)' }}>
             {editBar}
+            {selectedIncidentId && !editing && (
+              <Box h="min(640px, calc(100vh - 160px))">
+                <SelectedIncidentPanel incidentId={selectedIncidentId} onClose={() => setParam('incident', null)} />
+              </Box>
+            )}
             {selectedLineId && !editing && (
               <Box h="min(640px, calc(100vh - 160px))">
                 <SelectedLinePanel
@@ -286,6 +338,17 @@ export default function MapPage() {
             onEditGeometry={(id) => void startEdit(id)}
           />
         )}
+      </Drawer>
+
+      <Drawer
+        opened={!!isMobile && selectedIncidentId !== null && !editing}
+        onClose={() => setParam('incident', null)}
+        position="bottom"
+        size="70%"
+        withCloseButton={false}
+        padding={0}
+      >
+        {selectedIncidentId && <SelectedIncidentPanel incidentId={selectedIncidentId} onClose={() => setParam('incident', null)} />}
       </Drawer>
 
       <Drawer opened={missingOpened} onClose={missingDrawer.close} title="Geometriya kiritilmagan uchastkalar" position="right" size="md">
@@ -350,22 +413,6 @@ export default function MapPage() {
   )
 }
 
-/** Rough client-side length for live feedback while drawing; the server computes the stored value. */
-function approxLength(geometry: Geometry): number {
-  const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates
-  const r = 6371008.8
-  const rad = (d: number) => (d * Math.PI) / 180
-  let total = 0
-  lines.forEach((line) => {
-    for (let i = 1; i < line.length; i++) {
-      const [lng1, lat1] = line[i - 1]
-      const [lng2, lat2] = line[i]
-      const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2
-      total += 2 * r * Math.asin(Math.min(1, Math.sqrt(h)))
-    }
-  })
-  return total
-}
 
 function SaveGeometryModal({
   opened, onClose, segment, geometry, onSaved,

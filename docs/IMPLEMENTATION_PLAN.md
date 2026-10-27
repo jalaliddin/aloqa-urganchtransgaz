@@ -19,12 +19,14 @@ Frontend: React 19 + TypeScript + Vite 8 + Mantine 9 + TanStack Query + Leaflet/
 | Nomuvofiqliklar | `alerts` jadvali: "tekshiruv talab qiladi" ko'rinishida, ayblovsiz | talab 6-bo'lim |
 | O'chirish | Reyestr yozuvlari soft delete; tasdiqlangan/moliyaviy yozuvlar o'chirilmaydi — bekor qilish (void/cancel) sabab bilan | audit izi |
 | Rangli metall | `cable_types` + versiyalangan `cable_metal_compositions` (tur → liniya → uchastka, eng aniq tasdiqlangan versiya), `metal_mass_calculations` (hisob-kitob tarixi), demontaj topshirig'ida dalolatnoma massalari; ombor massasi kirimlardan | uch ko'rsatkich bir-biriga yozilmaydi; NULL≠0; o'zgarishlar izi saqlanadi |
+| O'g'irlik va kamomad | `cable_incidents` (liniya + uchastkaga majburiy bog'lanish, holat va tekshiruv holati alohida, trassa bo'ylab geometriya, kabel turi snapshot) + `cable_incident_reviews` (qarorlar tarixi); hujjatlar polimorf; `documents.issued_by` | tasdiqlangan o'g'irlik faqat hujjat + boshqa shaxs tekshiruvi bilan; demontaj/ombor yig'indilariga qo'shilmaydi; uchastkada ikki marta sanalmaydi |
 | Fayllar | `local` private disk, faqat ruxsat tekshiruvli endpoint orqali yuklab olish, MIME/hajm/sha256 | URL orqali ochilmaydi |
 
 ## Jarayon zanjiri
 Reyestr (liniya → uchastkalar, xarita geometriyasi) → Inventarizatsiya topshirig'i (komissiya, natijalar, farq sababi+hujjat, tasdiq) →
 Demontaj topshirig'i (kelishuvlar, murakkab uchastka mutaxassis ko'rigi, holatlar mashinasi, dalolatnoma) →
 Ombor kirimi (topshiruvchi ≠ qabul qiluvchi, deklaratsiya/qabul farqi, tasdiqlangan tuzatish, keyingi harakatlar) → Hisobotlar / Audit.
+O'g'irlik/kamomad: kamomad yoki gumon → hujjatlar → tekshiruv (tasdiqlash / rad etish / qaytarish); uzunlik va metall alohida, demontaj va omborga qo'shilmaydi.
 Rangli metall: kg/m (tasdiqlangan) × uzunlik → nazariy massa ↔ dalolatnoma massasi ↔ ombor massasi (farqlar ogohlantirishga tushadi).
 
 ## Demontaj holatlari mashinasi

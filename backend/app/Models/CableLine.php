@@ -97,6 +97,11 @@ class CableLine extends Model
         return $this->morphMany(Document::class, 'documentable');
     }
 
+    public function incidents(): HasMany
+    {
+        return $this->hasMany(CableIncident::class)->latest('detected_on')->latest('id');
+    }
+
     public function dismantlingOrders(): HasMany
     {
         return $this->hasMany(DismantlingOrder::class);

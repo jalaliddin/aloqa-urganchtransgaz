@@ -27,6 +27,10 @@ final class Rbac
         'metal_composition.manage' => 'Kabel turlari va rangli metall tarkibi (kg/m) qiymatlarini kiritish',
         'metal_composition.approve' => 'Rangli metall tarkibi qiymatlarini tasdiqlash',
 
+        'incidents.view' => "O'g'irlik va kamomad hodisalarini ko'rish",
+        'incidents.manage' => 'Hodisani qayd etish, tahrirlash va unga hujjat biriktirish',
+        'incidents.verify' => "Hodisani tekshirish: o'g'irlikni hujjat asosida tasdiqlash, rad etish yoki qaytarish",
+
         'inspections.view' => "Inventarizatsiyani ko'rish",
         'inspections.manage' => "Inventarizatsiya topshirig'ini yaratish va natijalarni kiritish",
         'inspections.approve' => 'Inventarizatsiya natijasini tasdiqlash/qaytarish',
@@ -67,6 +71,7 @@ final class Rbac
         'management' => [
             'label' => 'Markaziy apparat / rahbariyat',
             'permissions' => [
+                'incidents.view', 'incidents.verify',
                 'dashboard.view', 'organizations.view_all',
                 'cable_lines.view', 'cable_lines.view_financial',
                 'inspections.view', 'inspections.approve',
@@ -81,6 +86,7 @@ final class Rbac
         'at_service' => [
             'label' => 'AT xizmati',
             'permissions' => [
+                'incidents.view', 'incidents.manage',
                 'dashboard.view', 'organizations.view_all',
                 'cable_lines.view', 'cable_lines.create', 'cable_lines.update', 'cable_lines.edit_geometry',
                 'metal_composition.manage',
@@ -95,6 +101,7 @@ final class Rbac
         'mgqb_manager' => [
             'label' => "MGQB mas'uli",
             'permissions' => [
+                'incidents.view', 'incidents.manage',
                 'dashboard.view',
                 'cable_lines.view', 'cable_lines.create', 'cable_lines.update', 'cable_lines.edit_geometry',
                 'metal_composition.manage',
@@ -109,6 +116,7 @@ final class Rbac
         'tech_commission' => [
             'label' => 'Texnik komissiya',
             'permissions' => [
+                'incidents.view', 'incidents.manage', 'incidents.verify',
                 'dashboard.view',
                 'cable_lines.view',
                 'inspections.view', 'inspections.manage', 'inspections.approve',
@@ -122,6 +130,7 @@ final class Rbac
         'safety' => [
             'label' => 'Ekspluatatsiya / sanoat xavfsizligi',
             'permissions' => [
+                'incidents.view',
                 'dashboard.view',
                 'cable_lines.view',
                 'inspections.view',
@@ -143,6 +152,7 @@ final class Rbac
         'accountant' => [
             'label' => 'Buxgalteriya',
             'permissions' => [
+                'incidents.view',
                 'dashboard.view', 'organizations.view_all',
                 'cable_lines.view', 'cable_lines.view_financial', 'cable_lines.update_financial',
                 'metal_composition.manage', 'metal_composition.approve',
@@ -156,6 +166,7 @@ final class Rbac
         'auditor' => [
             'label' => "Auditor (faqat o'qish)",
             'permissions' => [
+                'incidents.view',
                 'dashboard.view', 'organizations.view_all',
                 'cable_lines.view', 'cable_lines.view_financial',
                 'inspections.view', 'dismantling.view', 'materials.view',

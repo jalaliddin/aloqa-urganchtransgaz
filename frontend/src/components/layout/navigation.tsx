@@ -1,6 +1,6 @@
 import {
   IconBuildingWarehouse, IconChartBar, IconClipboardCheck, IconFileText, IconGauge, IconHistory, IconListDetails,
-  IconMap2, IconSettings, IconTool, IconUsers,
+  IconMap2, IconSettings, IconShieldExclamation, IconTool, IconUsers,
 } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
@@ -16,6 +16,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/', labelKey: 'nav.dashboard', icon: <IconGauge size={18} />, permissions: ['dashboard.view'] },
   { to: '/registry', labelKey: 'nav.registry', icon: <IconListDetails size={18} />, permissions: ['cable_lines.view'] },
   { to: '/map', labelKey: 'nav.map', icon: <IconMap2 size={18} />, permissions: ['cable_lines.view'] },
+  { to: '/incidents', labelKey: 'nav.incidents', icon: <IconShieldExclamation size={18} />, permissions: ['incidents.view'] },
   { to: '/inspections', labelKey: 'nav.inspections', icon: <IconClipboardCheck size={18} />, permissions: ['inspections.view'] },
   { to: '/dismantling', labelKey: 'nav.dismantling', icon: <IconTool size={18} />, permissions: ['dismantling.view'] },
   { to: '/materials', labelKey: 'nav.materials', icon: <IconBuildingWarehouse size={18} />, permissions: ['materials.view'] },

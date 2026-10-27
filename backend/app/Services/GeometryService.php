@@ -145,6 +145,31 @@ final class GeometryService
         ];
     }
 
+    /**
+     * Largest distance (metres) from any vertex of $geometry to the nearest point of $route.
+     * Used to keep a stolen part on its segment's route. Local equirectangular projection —
+     * accurate to well under a metre at the distances involved here.
+     */
+    public function maxOffsetFrom(array $geometry, array $route): float
+    {
+        $routeLines = $this->lines($route);
+        $max = 0.0;
+
+        foreach ($this->lines($geometry) as $line) {
+            foreach ($line as $point) {
+                $nearest = INF;
+                foreach ($routeLines as $routeLine) {
+                    for ($i = 1, $n = count($routeLine); $i < $n; $i++) {
+                        $nearest = min($nearest, $this->distanceToSegment($point, $routeLine[$i - 1], $routeLine[$i]));
+                    }
+                }
+                $max = max($max, $nearest);
+            }
+        }
+
+        return $max;
+    }
+
     /** @return list<list<array{0: float, 1: float}>> */
     public function lines(array $geometry): array
     {
@@ -161,6 +186,21 @@ final class GeometryService
         $bbox = $this->bbox($geometry);
 
         return [($bbox['min_lng'] + $bbox['max_lng']) / 2, ($bbox['min_lat'] + $bbox['max_lat']) / 2];
+    }
+
+    /** @param array{0: float, 1: float} $p @param array{0: float, 1: float} $a @param array{0: float, 1: float} $b */
+    private function distanceToSegment(array $p, array $a, array $b): float
+    {
+        // Project to metres around the point; the route pieces involved are short
+        $kx = cos(deg2rad($p[1])) * M_PI * self::EARTH_RADIUS_M / 180;
+        $ky = M_PI * self::EARTH_RADIUS_M / 180;
+        [$ax, $ay] = [($a[0] - $p[0]) * $kx, ($a[1] - $p[1]) * $ky];
+        [$bx, $by] = [($b[0] - $p[0]) * $kx, ($b[1] - $p[1]) * $ky];
+        [$dx, $dy] = [$bx - $ax, $by - $ay];
+        $lengthSquared = $dx * $dx + $dy * $dy;
+        $t = $lengthSquared > 0 ? max(0.0, min(1.0, -($ax * $dx + $ay * $dy) / $lengthSquared)) : 0.0;
+
+        return hypot($ax + $t * $dx, $ay + $t * $dy);
     }
 
     /** @param array{0: float, 1: float} $a @param array{0: float, 1: float} $b */

@@ -9,10 +9,12 @@ use App\Enums\DismantlingEventType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\DismantlingStatus;
 use App\Enums\DocumentType;
+use App\Enums\IncidentStatus;
 use App\Enums\Metal;
 use App\Enums\OrganizationType;
 use App\Enums\SegmentInspectionStatus;
 use App\Models\Alert;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\DismantlingOrder;
@@ -69,6 +71,7 @@ final class DashboardService
                 'open_alerts' => Alert::query()->visibleTo($user)->where('status', '!=', AlertStatus::Resolved->value)->count(),
             ],
             'metals' => $this->metals($user),
+            'incidents' => $this->incidents($user),
             'by_organization' => $this->byOrganization($user),
             'by_cable_type' => $this->cableTypes->rows($user, withMetals: false),
             'status_distribution' => $this->statusDistribution($segments),
@@ -133,6 +136,27 @@ final class DashboardService
                 'warehouse_kg' => (string) Decimal::of((string) ($warehouse[$metal->materialType()->value] ?? '0'), 3),
             ];
         }
+
+        return $result;
+    }
+
+    /**
+     * Stolen / missing cable recorded separately: never part of dismantled or received figures.
+     *
+     * @return array<string, array{count: int, length_m: string}|int>
+     */
+    private function incidents(User $user): array
+    {
+        $rows = CableIncident::query()->visibleTo($user)->active()
+            ->groupBy('status')
+            ->selectRaw('status, COUNT(*) as cnt, COALESCE(SUM(length_m), 0) as len')
+            ->toBase()->get()->keyBy('status');
+
+        $result = [];
+        foreach ([IncidentStatus::Confirmed, IncidentStatus::Suspected, IncidentStatus::Shortage] as $status) {
+            $result[$status->value] = ['count' => (int) ($rows[$status->value]->cnt ?? 0), 'length_m' => $this->money($rows[$status->value]->len ?? 0)];
+        }
+        $result['without_basis'] = CableIncident::query()->visibleTo($user)->active()->whereDoesntHave('basisDocuments')->count();
 
         return $result;
     }

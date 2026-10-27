@@ -43,6 +43,7 @@ class ReportAndDashboardTest extends FeatureTestCase
         $this->assertEqualsCanonicalizing([
             'by_organization', 'by_cable_type', 'registry', 'inventory_results', 'dismantling_plan_fact', 'materials',
             'metal_content', 'metal_balance', 'incomplete_documents', 'hazardous_segments', 'left_in_place',
+            'incidents', 'incident_metals',
         ], $keys);
 
         $rows = $this->getJson('/api/reports/registry')->assertOk()->json('data');

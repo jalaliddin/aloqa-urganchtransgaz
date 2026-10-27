@@ -17,4 +17,5 @@ enum AlertType: string
     case DuplicateDismantlingOrder = 'duplicate_dismantling_order';
     case SuspiciousGeometryChange = 'suspicious_geometry_change';
     case SuspiciousLengthChange = 'suspicious_length_change';
+    case QuantityMixing = 'quantity_mixing';
 }

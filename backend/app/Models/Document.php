@@ -17,7 +17,7 @@ class Document extends Model
     use Auditable, BelongsToOrganization;
 
     protected $fillable = [
-        'organization_id', 'documentable_type', 'documentable_id', 'type', 'title', 'number', 'document_date',
+        'organization_id', 'documentable_type', 'documentable_id', 'type', 'title', 'number', 'document_date', 'issued_by',
         'disk', 'path', 'original_name', 'mime_type', 'size_bytes', 'sha256', 'description', 'uploaded_by',
         'voided_at', 'voided_by', 'void_reason',
     ];

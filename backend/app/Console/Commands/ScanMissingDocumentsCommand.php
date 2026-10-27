@@ -10,6 +10,7 @@ use App\Enums\AlertType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\DocumentType;
 use App\Models\Alert;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\DismantlingOrder;
 use App\Models\MaterialReceipt;
@@ -60,6 +61,23 @@ class ScanMissingDocumentsCommand extends Command
                     });
             }
         }
+
+        // Stolen / missing parts: any one supporting document (act, comparison act, authorities' reply, decision)
+        CableIncident::query()->active()
+            ->where('created_at', '<', $before)
+            ->whereDoesntHave('basisDocuments')
+            ->each(function (CableIncident $incident) use ($alerts, &$raised, &$flagged): void {
+                $alerts->raise(
+                    AlertType::MissingDocument,
+                    sprintf("%s: o'g'irlik/kamomad hodisasi bo'yicha tasdiqlovchi hujjat (dalolatnoma, solishtirma dalolatnoma, vakolatli organ javobi yoki qaror) ilova qilinmagan.", $incident->number),
+                    $incident,
+                    AlertSeverity::Warning,
+                    ['document_type' => 'incident_basis'],
+                    fingerprintSuffix: 'incident_basis',
+                );
+                $flagged[] = $incident->getMorphClass().'|'.$incident->getKey().'|incident_basis';
+                $raised++;
+            });
 
         // Close alerts whose document has since been attached
         $resolved = 0;

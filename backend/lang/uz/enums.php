@@ -122,6 +122,11 @@ return [
         'leave_in_place_decision' => 'Joyida qoldirish qarori va asosi',
         'technical_passport' => 'Texnik pasport',
         'old_scheme' => 'Eski sxema',
+        'incident_act' => 'Hodisa dalolatnomasi',
+        'comparison_act' => 'Inventarizatsiya / solishtirma dalolatnoma',
+        'authority_appeal' => 'Vakolatli organlarga murojaat',
+        'authority_response' => 'Vakolatli organ javobi',
+        'official_decision' => 'Qaror / rasmiy xat',
         'photo' => 'Foto',
         'video' => 'Video',
         'other' => 'Boshqa hujjat',
@@ -188,6 +193,22 @@ return [
         'act_recorded' => 'Dalolatnoma massasi kiritildi',
         'cable_type_changed' => "Liniyaning kabel turi o'zgardi",
     ],
+    'incident_status' => [
+        'shortage' => "Aniqlashtirilishi kerak bo'lgan kamomad",
+        'suspected' => "Gumon qilinayotgan o'g'irlik",
+        'confirmed' => "Hujjat bilan tasdiqlangan o'g'irlik",
+        'dismissed' => "O'g'irlik tasdiqlanmadi",
+    ],
+    'incident_verification_status' => [
+        'pending' => 'Tekshiruv kutilmoqda',
+        'verified' => 'Tekshirilgan',
+        'returned' => 'Qayta ishlashga qaytarilgan',
+    ],
+    'incident_review_decision' => [
+        'confirm' => "O'g'irlik hujjat asosida tasdiqlandi",
+        'dismiss' => "O'g'irlik tasdiqlanmadi",
+        'return' => 'Qayta ishlashga qaytarildi',
+    ],
     'alert_type' => [
         'length_discrepancy' => 'Uzunlik farqi',
         'material_discrepancy' => 'Material miqdori farqi',
@@ -197,6 +218,7 @@ return [
         'segregation_of_duties' => 'Vazifalarni ajratish qoidasi buzilishiga urinish',
         'duplicate_dismantling_order' => "Takroriy demontaj topshirig'i",
         'suspicious_geometry_change' => "Geometriyadagi shubhali o'zgarish",
+        'quantity_mixing' => "O'g'irlangan, demontaj va ombor miqdorlari aralashishi",
         'suspicious_length_change' => "Uzunlikdagi shubhali o'zgarish",
     ],
     'alert_severity' => [

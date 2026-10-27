@@ -10,6 +10,8 @@ use App\Enums\DismantlingEventType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\DocumentType;
 use App\Enums\GeometrySource;
+use App\Enums\IncidentReviewDecision;
+use App\Enums\IncidentStatus;
 use App\Enums\InspectionMemberRole;
 use App\Enums\LaidYearPrecision;
 use App\Enums\LayingType;
@@ -20,6 +22,7 @@ use App\Enums\RiskLevel;
 use App\Enums\TechnicalCondition;
 use App\Enums\UsageStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
@@ -33,6 +36,7 @@ use App\Services\CableRegistryService;
 use App\Services\DismantlingWorkflow;
 use App\Services\DocumentService;
 use App\Services\GeometryService;
+use App\Services\IncidentService;
 use App\Services\InspectionService;
 use App\Services\MaterialService;
 use App\Services\MetalCompositionService;
@@ -68,6 +72,7 @@ class DemoSeeder extends Seeder
         DocumentService $documents,
         GeometryService $geometry,
         MetalCompositionService $compositions,
+        IncidentService $incidents,
     ): void {
         if (app()->isProduction() && ! env('ALLOW_DEMO_SEED')) {
             throw new RuntimeException('DemoSeeder production muhitida ishga tushirilmaydi.');
@@ -88,6 +93,7 @@ class DemoSeeder extends Seeder
         $this->createCompositions($compositions, $types, $lines);
 
         $this->runWorkflows($registry, $inspections, $dismantling, $materials, $documents, $lines);
+        $this->createIncidents($incidents, $documents, $lines);
 
         Auth::guard('web')->logout();
         $this->command?->info('DEMO ma\'lumotlar yaratildi. Parol: '.$this->password());
@@ -565,7 +571,7 @@ class DemoSeeder extends Seeder
         $this->attach($documents, $order, DocumentType::WorkPermit, 'DEMO naryad-dopusk', 'xavfsizlik');
     }
 
-    private function attach(DocumentService $documents, Model $attachable, DocumentType $type, string $title, string $as, bool $photo = false): Document
+    private function attach(DocumentService $documents, Model $attachable, DocumentType $type, string $title, string $as, bool $photo = false, ?string $issuedBy = null): Document
     {
         $path = tempnam(sys_get_temp_dir(), 'demo');
         if ($photo) {
@@ -584,7 +590,62 @@ class DemoSeeder extends Seeder
             'title' => $title,
             'number' => 'DEMO-'.mt_rand(100, 999),
             'document_date' => now()->subDays(mt_rand(1, 120))->toDateString(),
+            'issued_by' => $issuedBy,
         ], $this->users[$as]);
+    }
+
+    /**
+     * DEMO stolen / missing parts. Their geometry is a piece of the (equally synthetic) DEMO segment
+     * route — no new coordinates are made up. One per status, on segments with no extracted cable.
+     *
+     * @param  array<string, CableLine>  $lines
+     */
+    private function createIncidents(IncidentService $service, DocumentService $documents, array $lines): void
+    {
+        $part = function (CableLine $line, int $sequence): array {
+            $segment = $line->segments()->where('sequence', $sequence)->firstOrFail();
+            $geometry = ['type' => 'LineString', 'coordinates' => array_slice($segment->geometry['coordinates'], 1, 3)];
+            $length = (string) max(10, (int) floor((float) app(GeometryService::class)->lengthMeters($geometry) / 10) * 10);
+
+            return [$segment, $geometry, $length];
+        };
+
+        // Confirmed theft: act, appeal and the authorities' reply attached, verified by the commission
+        [$segment, $geometry, $length] = $part($lines['L2'], 2);
+        $this->actAs('mgqb1');
+        $confirmed = $service->create([
+            'cable_segment_id' => $segment->id, 'status' => IncidentStatus::Suspected->value,
+            'detected_on' => now()->subDays(40)->toDateString(), 'length_m' => $length,
+            'start_point' => 'DEMO 3-tayanch', 'end_point' => 'DEMO 5-tayanch',
+            'description' => 'DEMO: patrul paytida kabelning bir qismi qazib olingani aniqlandi.',
+            'geometry' => $geometry, 'geometry_source' => GeometrySource::Demo->value, 'geometry_source_note' => 'DEMO trassa qismi',
+        ], $this->users['mgqb1']);
+        $this->attach($documents, $confirmed, DocumentType::IncidentAct, 'DEMO hodisa dalolatnomasi', 'mgqb1');
+        $this->attach($documents, $confirmed, DocumentType::AuthorityAppeal, 'DEMO IIBga murojaat xati', 'mgqb1', issuedBy: 'DEMO MGQB-1');
+        $this->attach($documents, $confirmed, DocumentType::AuthorityResponse, 'DEMO IIB javob xati', 'mgqb1', issuedBy: 'DEMO tuman IIB');
+        $this->actAs('komissiya');
+        $service->review($confirmed, IncidentReviewDecision::Confirm, 'DEMO: dalolatnoma va IIB javobi asosida tasdiqlandi.', $this->users['komissiya']);
+
+        // Suspicion still without documents: shown with a "documents missing" warning
+        [$segment, $geometry, $length] = $part($lines['L7'], 1);
+        $this->actAs('mgqb2');
+        $service->create([
+            'cable_segment_id' => $segment->id, 'status' => IncidentStatus::Suspected->value,
+            'detected_on' => now()->subDays(6)->toDateString(), 'length_m' => $length,
+            'description' => "DEMO: trassada yangi qazilgan joy ko'rindi, kabel holati aniqlanmoqda.",
+            'geometry' => $geometry, 'geometry_source' => GeometrySource::Demo->value, 'geometry_source_note' => 'DEMO trassa qismi',
+        ], $this->users['mgqb2']);
+
+        // Shortage found by counting, location along the route not yet known (no geometry)
+        $segment = $lines['L10']->segments()->orderBy('sequence')->firstOrFail();
+        $this->actAs('at');
+        $service->create([
+            'cable_segment_id' => $segment->id, 'status' => IncidentStatus::Shortage->value,
+            'detected_on' => now()->subDays(15)->toDateString(), 'length_m' => '120',
+            'description' => 'DEMO: inventarizatsiyada hisobdagidan 120 m kam kabel aniqlandi; sababi aniqlashtirilmoqda.',
+        ], $this->users['at']);
+
+        CableIncident::query()->update(['is_demo' => true]);
     }
 
     private function actAs(string $key): void

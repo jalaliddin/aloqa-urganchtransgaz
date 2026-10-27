@@ -19,6 +19,7 @@ class DocumentResource extends JsonResource
             'title' => $this->title,
             'number' => $this->number,
             'document_date' => $this->document_date?->toDateString(),
+            'issued_by' => $this->issued_by,
             'description' => $this->description,
             'original_name' => $this->original_name,
             'mime_type' => $this->mime_type,

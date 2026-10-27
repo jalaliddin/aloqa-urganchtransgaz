@@ -79,3 +79,37 @@ body {
 .app-nav-link[data-active] .mantine-NavLink-section {
   color: var(--app-signal);
 }
+
+/* Stolen / missing cable part pin: the glyph repeats the status in shape, not only colour */
+.incident-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1.5px #1f2933;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.incident-pin--confirmed {
+  background: #c92a2a;
+}
+
+.incident-pin--suspected {
+  background: #e8590c;
+}
+
+.incident-pin--shortage {
+  background: #6741d9;
+}
+
+.incident-pin--dismissed {
+  background: #868e96;
+}
+
+.incident-pin--selected {
+  box-shadow: 0 0 0 3px var(--app-signal);
+}

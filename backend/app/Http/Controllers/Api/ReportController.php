@@ -25,13 +25,16 @@ class ReportController extends Controller
     {
         abort_unless($request->user()->can('reports.view'), 403);
 
-        return response()->json(['data' => array_map(fn (Report $r) => $r->describe($request->user()), $this->reports->all())]);
+        $available = array_filter($this->reports->all(), fn (Report $r) => $r->availableTo($request->user()));
+
+        return response()->json(['data' => array_values(array_map(fn (Report $r) => $r->describe($request->user()), $available))]);
     }
 
     public function show(Request $request, string $key): JsonResponse
     {
         abort_unless($request->user()->can('reports.view'), 403);
         $report = $this->reports->find($key) ?? abort(404);
+        abort_unless($report->availableTo($request->user()), 403);
         $filters = $this->filters($request);
         $perPage = (int) ($filters['per_page'] ?? 25);
 
@@ -57,6 +60,7 @@ class ReportController extends Controller
     {
         abort_unless($request->user()->can('reports.export'), 403);
         $report = $this->reports->find($key) ?? abort(404);
+        abort_unless($report->availableTo($request->user()), 403);
         $filters = $this->filters($request);
         $format = $request->validate(['format' => ['required', 'in:xlsx,csv']])['format'];
         $user = $request->user();

@@ -185,6 +185,8 @@ export interface DocumentItem {
   type: string
   title: string
   number: string | null
+  /** Organisation that issued the document (police, commission…) */
+  issued_by: string | null
   document_date: string | null
   description: string | null
   original_name: string
@@ -475,6 +477,8 @@ export interface DashboardData {
     MetalKey,
     { theoretical_kg: Decimal; theoretical_complete: boolean; unknown_segments: number; act_kg: Decimal; warehouse_kg: Decimal }
   >
+  /** Stolen / missing cable — separate from dismantled and received figures */
+  incidents: Record<'confirmed' | 'suspected' | 'shortage', { count: number; length_m: Decimal }> & { without_basis: number }
   by_organization: {
     organization_id: number
     name: string
@@ -678,4 +682,94 @@ export interface OrderMetalBalance {
       warehouse_vs_theoretical: MassDifference
     }
   >
+}
+
+/** Stolen / missing cable part — never counted as dismantled or received material. */
+export type IncidentStatus = 'shortage' | 'suspected' | 'confirmed' | 'dismissed'
+
+export interface IncidentMetal {
+  length_m: Decimal | null
+  scope: 'cable_type' | 'cable_line' | 'cable_segment' | null
+  complete: boolean
+  metals: Record<MetalKey, { kg_per_m: Decimal | null; theoretical_kg: Decimal | null; known: boolean }>
+}
+
+export interface IncidentReview {
+  id: number
+  decision: 'confirm' | 'dismiss' | 'return'
+  status_before: IncidentStatus
+  status_after: IncidentStatus
+  comment: string | null
+  decided_by: string | null
+  decided_at: string
+}
+
+export interface CableIncident {
+  id: number
+  number: string
+  status: IncidentStatus
+  verification_status: 'pending' | 'verified' | 'returned'
+  detected_on: string
+  start_point: string | null
+  end_point: string | null
+  length_m: Decimal
+  description: string | null
+  organization_id: number
+  organization?: { id: number; name: string; short_name: string | null }
+  cable_line_id: number
+  line?: { id: number; registry_number: string; name: string }
+  cable_segment_id: number
+  segment?: { id: number; code: string; name: string | null; book_length_m: Decimal | null; has_geometry: boolean }
+  /** Type recorded with the incident */
+  cable_type?: { id: number; name: string; brand: string | null } | null
+  has_geometry: boolean
+  geometry?: Geometry | null
+  geometry_length_m: Decimal | null
+  geometry_source: string | null
+  geometry_source_note: string | null
+  responsible_user_id: number
+  responsible?: string | null
+  created_by?: string | null
+  verified_by?: string | null
+  verified_at: string | null
+  documents_count?: number
+  basis_documents_count?: number
+  reviews?: IncidentReview[]
+  metal?: IncidentMetal
+  is_demo: boolean
+  created_at: string
+  can: { update: boolean; verify: boolean; attach_documents: boolean }
+}
+
+export interface IncidentSummaryRow {
+  status: IncidentStatus
+  count: number
+  length_m: Decimal
+  without_basis: number
+  /** known_kg is null when no part of this status has a known composition */
+  metals: Record<MetalKey, { known_kg: Decimal | null; complete: boolean }>
+}
+
+export interface IncidentFeatureProperties {
+  incident_id: number
+  number: string
+  status: IncidentStatus
+  verification_status: string
+  detected_on: string
+  length_m: Decimal
+  line_id: number
+  registry_number: string
+  line_name: string
+  segment_code: string
+  organization: string | null
+  documents_count: number
+  basis_documents_count: number
+  is_demo: boolean
+}
+
+export interface IncidentFeature {
+  type: 'Feature'
+  id: number
+  geometry: Geometry
+  properties: IncidentFeatureProperties
 }

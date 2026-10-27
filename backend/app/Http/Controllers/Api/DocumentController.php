@@ -58,6 +58,8 @@ class DocumentController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'number' => ['nullable', 'string', 'max:100'],
             'document_date' => ['nullable', 'date', 'before_or_equal:today'],
+            // Who issued it: police, prosecutor's office, commission, etc.
+            'issued_by' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
 

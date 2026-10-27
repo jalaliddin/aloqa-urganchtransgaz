@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import type { MapFeatureCollection } from '@/api/types'
+import type { IncidentFeature, MapFeatureCollection } from '@/api/types'
 
 export type CableFilters = Record<string, string | string[] | number | boolean | null | undefined>
 
@@ -36,5 +36,16 @@ export function useMissingGeometry(filters: CableFilters) {
   return useQuery({
     queryKey: ['map-missing', filters],
     queryFn: async () => (await api.get<{ data: MissingGeometryRow[] }>('/map/missing-geometry', { params: cleanParams(filters) })).data.data,
+  })
+}
+
+/** Stolen / missing parts for the map layer; an empty status list turns the layer off. */
+export function useMapIncidents(params: { status: string[]; line_id?: number | null; bbox?: string | null }, enabled = true) {
+  return useQuery({
+    queryKey: ['map-incidents', params],
+    queryFn: async () =>
+      (await api.get<{ type: 'FeatureCollection'; features: IncidentFeature[] }>('/map/incidents', { params: cleanParams(params) })).data.features,
+    placeholderData: keepPreviousData,
+    enabled: enabled && params.status.length > 0,
   })
 }

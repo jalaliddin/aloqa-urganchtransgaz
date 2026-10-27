@@ -2,7 +2,7 @@ import { BarChart } from '@mantine/charts'
 import { Anchor, Badge, Grid, Group, Paper, Progress, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
 import {
   IconAlertTriangle, IconBuildingWarehouse, IconClipboardCheck, IconFileAlert, IconListDetails, IconMapOff, IconRuler2,
-  IconTool, IconTruckLoading,
+  IconShieldExclamation, IconTool, IconTruckLoading,
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
@@ -111,6 +111,14 @@ export default function DashboardPage() {
           icon={<IconAlertTriangle size={20} />}
           tone={k.hazardous_segments > 0 ? 'risk' : 'neutral'}
           to="/reports?report=hazardous_segments"
+        />
+        <KpiTile
+          label="O'g'irlangan (hujjat bilan tasdiqlangan)"
+          value={formatKm(data.incidents.confirmed.length_m)}
+          hint={`Gumon: ${formatKm(data.incidents.suspected.length_m)}, kamomad: ${formatKm(data.incidents.shortage.length_m)} — demontajga qo'shilmaydi`}
+          icon={<IconShieldExclamation size={20} />}
+          tone={data.incidents.without_basis > 0 ? 'attention' : 'neutral'}
+          to="/incidents"
         />
         <KpiTile
           label="Ochiq nomuvofiqliklar"

@@ -58,6 +58,7 @@ final class DismantlingWorkflow
         private readonly CableLineAggregator $aggregator,
         private readonly AlertService $alerts,
         private readonly AuditLogger $audit,
+        private readonly IncidentService $incidents,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -274,6 +275,10 @@ final class DismantlingWorkflow
                     data: ['planned_length_m' => $order->planned_length_m, 'actual_length_m' => $order->actual_length_m],
                     fingerprintSuffix: 'progress',
                 );
+            }
+            // Extracted cable and a part recorded as stolen must not overlap on one segment
+            if ($event->cable_segment_id !== null) {
+                $this->incidents->checkSegmentBalance($event->segment);
             }
         }
 

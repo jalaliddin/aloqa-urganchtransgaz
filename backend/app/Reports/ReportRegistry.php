@@ -19,6 +19,8 @@ final class ReportRegistry
         IncompleteDocumentsReport::class,
         HazardousSegmentsReport::class,
         LeftInPlaceReport::class,
+        IncidentsReport::class,
+        IncidentMetalReport::class,
     ];
 
     /** @return list<Report> */

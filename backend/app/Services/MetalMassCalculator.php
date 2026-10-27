@@ -8,6 +8,7 @@ use App\Enums\CompositionStatus;
 use App\Enums\DismantlingEventType;
 use App\Enums\Metal;
 use App\Enums\MetalCalculationTrigger;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
@@ -271,6 +272,43 @@ final class MetalMassCalculator
             : Decimal::exceedsTolerance($reference, $actual, 0, $tolerancePercent, self::MASS_SCALE);
 
         return ['kg' => $kg, 'percent' => $percent, 'exceeds' => $exceeds];
+    }
+
+    /**
+     * Theoretical metal in a stolen / missing part: its own length × the kg/m that applies to its
+     * segment, using the cable type recorded with the incident (not whatever the line was changed
+     * to later). Reported separately — never added to dismantled or warehouse masses.
+     *
+     * @return array<string, mixed>
+     */
+    public function forIncident(CableIncident $incident): array
+    {
+        return $this->forIncidents(collect([$incident]))[$incident->id];
+    }
+
+    /**
+     * @param  Collection<int, CableIncident>  $incidents  with cableLine and segment loaded
+     * @return array<int, array<string, mixed>> keyed by incident id
+     */
+    public function forIncidents(Collection $incidents): array
+    {
+        $result = [];
+        // One resolution per recorded type, so two incidents on one segment never share a wrong type
+        foreach ($incidents->groupBy(fn (CableIncident $i) => $i->cable_type_id ?? $i->cableLine->cable_type_id) as $group) {
+            $segments = $group->map(function (CableIncident $i): CableSegment {
+                $line = (clone $i->cableLine)->forceFill(['cable_type_id' => $i->cable_type_id ?? $i->cableLine->cable_type_id]);
+
+                return (clone $i->segment)->setRelation('cableLine', $line);
+            })->unique('id');
+            $resolved = $this->resolve($segments);
+
+            foreach ($group as $incident) {
+                $r = $resolved[$incident->cable_segment_id];
+                $result[$incident->id] = $this->forSegment($segments->firstWhere('id', $incident->cable_segment_id), $r['composition'], $r['scope'], (string) $incident->length_m);
+            }
+        }
+
+        return $result;
     }
 
     /** Stores a calculation snapshot for a segment (history when length or composition changes). */
