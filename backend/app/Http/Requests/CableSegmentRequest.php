@@ -38,6 +38,8 @@ class CableSegmentRequest extends FormRequest
             'laying_type' => [$required, Rule::enum(LayingType::class)],
             'depth_m' => ['nullable', 'numeric', 'min:0', 'max:50', 'decimal:0,2'],
             'design_length_m' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
+            // Cables laid in parallel along this route (route metres × count = cable metres)
+            'parallel_cable_count' => ['sometimes', 'integer', 'min:1', 'max:50'],
             'technical_condition' => ['sometimes', Rule::enum(TechnicalCondition::class)],
             'usage_status' => ['sometimes', Rule::enum(UsageStatus::class)],
             'risk_level' => ['sometimes', Rule::enum(RiskLevel::class)],

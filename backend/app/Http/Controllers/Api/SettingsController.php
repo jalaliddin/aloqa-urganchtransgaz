@@ -29,6 +29,7 @@ class SettingsController extends Controller
             'tile_url' => ['required', 'string', 'max:500', 'regex:/^https?:\/\/[^\s]+$/', 'regex:/\{z\}/', 'regex:/\{x\}/', 'regex:/\{y\}/'],
             'attribution' => ['required', 'string', 'max:500'],
             'max_zoom' => ['required', 'integer', 'min:1', 'max:22'],
+            'max_native_zoom' => ['nullable', 'integer', 'min:1', 'max:22'],
             'default_center' => ['required', 'array', 'size:2'],
             'default_center.0' => ['required', 'numeric', 'between:-90,90'],
             'default_center.1' => ['required', 'numeric', 'between:-180,180'],

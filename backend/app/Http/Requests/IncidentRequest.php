@@ -36,6 +36,8 @@ class IncidentRequest extends FormRequest
             // The main line is fixed once recorded; the part may be moved to another segment of it
             'cable_line_id' => $creating ? ['required', 'integer'] : ['prohibited'],
             'cable_segment_id' => [$required, 'integer', Rule::exists('cable_segments', 'id')->whereNull('deleted_at')->where('cable_line_id', $lineId)],
+            // One of the segment's parallel cables, when the part concerns a single cable
+            'parallel_cable_instance_id' => ['nullable', 'integer'],
             // Any value is accepted here so that an attempt to set a verification status is recorded by the service
             'status' => [$required, Rule::enum(IncidentStatus::class)],
             'detected_on' => [$required, 'date', 'before_or_equal:today'],

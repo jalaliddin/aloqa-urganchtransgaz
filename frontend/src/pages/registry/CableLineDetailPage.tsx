@@ -5,10 +5,10 @@ import {
   IconAlertTriangle, IconClipboardCheck, IconEdit, IconMap2, IconMapPinOff, IconPlus, IconTool, IconTrash,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api } from '@/api/client'
-import type { AuditLogEntry, CableLine, CableSegment, DismantlingOrder, Paginated } from '@/api/types'
+import type { AuditLogEntry, CableLine, CableSegment, DismantlingOrder, Paginated, ParallelCable } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { DocumentsPanel } from '@/components/common/DocumentsPanel'
 import { notifySuccess } from '@/components/common/notify'
@@ -19,10 +19,11 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { CableMap } from '@/components/map/CableMap'
 import { useMapFeatures } from '@/components/map/useMapFeatures'
 import { AuditTable } from '@/pages/audit/AuditTable'
-import { formatDate, formatDateTime, formatLength, formatMoney } from '@/lib/format'
+import { formatCableKm, formatDate, formatDateTime, formatLength, formatMoney } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 import { LineIncidentsTab } from './LineIncidentsTab'
 import { LineMetalTab } from './LineMetalTab'
+import { ParallelCableModal } from './ParallelCableModal'
 import { SegmentFormModal } from './SegmentFormModal'
 
 export default function CableLineDetailPage() {
@@ -35,6 +36,7 @@ export default function CableLineDetailPage() {
   const tab = params.get('tab') ?? 'overview'
   const [segmentModal, setSegmentModal] = useState<{ open: boolean; segment: CableSegment | null }>({ open: false, segment: null })
   const [deletingSegment, setDeletingSegment] = useState<CableSegment | null>(null)
+  const [editingCable, setEditingCable] = useState<{ cable: ParallelCable; segment: CableSegment } | null>(null)
   const [deletingLine, setDeletingLine] = useState(false)
   const docTypes = useEnum('document_type')
   const laying = useEnum('laying_type')
@@ -132,8 +134,10 @@ export default function CableLineDetailPage() {
                 </Text>
                 <InfoGrid
                   rows={[
-                    ["Loyiha bo'yicha uzunlik", formatLength(line.design_length_m)],
-                    ['Aniqlangan uzunlik', formatLength(line.measured_length_m)],
+                    ["Loyiha bo'yicha trassa uzunligi", formatLength(line.design_length_m)],
+                    ['Aniqlangan trassa uzunligi', formatLength(line.measured_length_m)],
+                    // Route × parallel cables: what dismantling, warehouse and metal figures are based on
+                    ['Fizik kabel uzunligi', formatCableKm(line.physical_length_m)],
                   ]}
                 />
                 <Group gap={6} mt="sm">
@@ -188,7 +192,7 @@ export default function CableLineDetailPage() {
                 </Button>
               )}
             </Group>
-            <Table.ScrollContainer minWidth={900}>
+            <Table.ScrollContainer minWidth={980}>
               <Table fz="sm">
                 <Table.Thead>
                   <Table.Tr>
@@ -197,6 +201,7 @@ export default function CableLineDetailPage() {
                     <Table.Th>Yotqizish</Table.Th>
                     <Table.Th ta="right">Loyiha</Table.Th>
                     <Table.Th ta="right">Aniqlangan</Table.Th>
+                    <Table.Th ta="right">Kabellar</Table.Th>
                     <Table.Th>Holat</Table.Th>
                     <Table.Th>Geometriya</Table.Th>
                     <Table.Th />
@@ -204,7 +209,8 @@ export default function CableLineDetailPage() {
                 </Table.Thead>
                 <Table.Tbody>
                   {line.segments?.map((s) => (
-                    <Table.Tr key={s.id}>
+                    <Fragment key={s.id}>
+                    <Table.Tr>
                       <Table.Td fw={500}>{s.code}</Table.Td>
                       <Table.Td>
                         {s.name ?? '—'}
@@ -222,6 +228,14 @@ export default function CableLineDetailPage() {
                       </Table.Td>
                       <Table.Td ta="right">{formatLength(s.design_length_m)}</Table.Td>
                       <Table.Td ta="right">{formatLength(s.measured_length_m)}</Table.Td>
+                      <Table.Td ta="right">
+                        {s.parallel_cable_count}
+                        {s.parallel_cable_count > 1 && (
+                          <Text size="xs" c="dimmed">
+                            {formatLength(s.physical_length_m)} kabel
+                          </Text>
+                        )}
+                      </Table.Td>
                       <Table.Td>
                         <Stack gap={4} align="flex-start">
                           <StatusBadge enumKey="dismantling_status" value={s.dismantling_status} size="sm" />
@@ -272,6 +286,45 @@ export default function CableLineDetailPage() {
                         </Group>
                       </Table.Td>
                     </Table.Tr>
+                    {/* Each cable in the trench: its own type, state and dismantling status */}
+                    {(s.cables?.length ?? 0) > 1 &&
+                      s.cables!.map((c) => (
+                        <Table.Tr key={c.id} bg="var(--mantine-color-default-hover)">
+                          <Table.Td pl="xl" colSpan={2}>
+                            <Text size="sm">↳ {c.name}</Text>
+                            <Text size="xs" c="dimmed">
+                              {c.cable_type?.name ?? 'Liniya turi'}
+                              {c.core_count ? `, ${c.core_count} tomir` : ''}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td colSpan={4}>
+                            {c.notes && (
+                              <Text size="xs" c="dimmed" lineClamp={1}>
+                                {c.notes}
+                              </Text>
+                            )}
+                          </Table.Td>
+                          <Table.Td>
+                            <Stack gap={4} align="flex-start">
+                              <StatusBadge enumKey="dismantling_status" value={c.dismantling_status} size="sm" />
+                              <StatusBadge enumKey="usage_status" value={c.effective_usage_status} size="sm" />
+                            </Stack>
+                          </Table.Td>
+                          <Table.Td />
+                          <Table.Td>
+                            {line.can?.update && (
+                              <Group justify="flex-end">
+                                <Tooltip label="Kabelni tahrirlash">
+                                  <ActionIcon variant="subtle" onClick={() => setEditingCable({ cable: c, segment: s })} aria-label={`${s.code}, ${c.name}: tahrirlash`}>
+                                    <IconEdit size={16} />
+                                  </ActionIcon>
+                                </Tooltip>
+                              </Group>
+                            )}
+                          </Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Fragment>
                   ))}
                 </Table.Tbody>
               </Table>
@@ -315,6 +368,8 @@ export default function CableLineDetailPage() {
           </Tabs.Panel>
         )}
       </Tabs>
+
+      {editingCable && <ParallelCableModal cable={editingCable.cable} segment={editingCable.segment} lineId={line.id} onClose={() => setEditingCable(null)} />}
 
       {segmentModal.open && (
         <SegmentFormModal

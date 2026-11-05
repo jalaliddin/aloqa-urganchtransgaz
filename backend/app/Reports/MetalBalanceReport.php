@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Reports;
 
-use App\Enums\Metal;
 use App\Models\DismantlingOrder;
+use App\Models\MaterialType;
 use App\Models\User;
 use App\Services\MetalMassCalculator;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,7 +23,7 @@ final class MetalBalanceReport extends Report
 
     public function title(): string
     {
-        return 'Rangli metall balansi: nazariy, dalolatnoma va ombor';
+        return 'Materiallar balansi: nazariy, dalolatnoma va ombor';
     }
 
     public function statusFilter(): ?string
@@ -42,19 +42,19 @@ final class MetalBalanceReport extends Report
             ['key' => 'number', 'label' => "Demontaj topshirig'i", 'type' => 'text'],
             ['key' => 'organization', 'label' => 'MGQB', 'type' => 'text'],
             ['key' => 'status', 'label' => 'Holat', 'type' => 'enum:dismantling_order_status'],
-            ['key' => 'extracted_length_m', 'label' => 'Chiqarilgan uzunlik, m', 'type' => 'length'],
+            ['key' => 'extracted_length_m', 'label' => 'Chiqarilgan kabel, kabel-m', 'type' => 'length'],
         ];
-        foreach (Metal::cases() as $metal) {
-            $label = $metal->label();
+        foreach (MaterialType::forComposition() as $m) {
+            $q = fn (string $key, string $what) => ['key' => "{$m->code}_{$key}", 'label' => "{$m->name}: {$what}, {$m->unit}", 'type' => 'quantity', 'unit' => $m->unit];
             array_push(
                 $columns,
-                ['key' => "{$metal->value}_theoretical", 'label' => "{$label}: nazariy, kg", 'type' => 'mass'],
-                ['key' => "{$metal->value}_act", 'label' => "{$label}: dalolatnoma, kg", 'type' => 'mass'],
-                ['key' => "{$metal->value}_warehouse", 'label' => "{$label}: ombor, kg", 'type' => 'mass'],
-                ['key' => "{$metal->value}_act_diff_kg", 'label' => "{$label}: dalolatnoma − nazariy, kg", 'type' => 'mass'],
-                ['key' => "{$metal->value}_act_diff_pct", 'label' => "{$label}: dalolatnoma − nazariy, %", 'type' => 'percent'],
-                ['key' => "{$metal->value}_wh_diff_kg", 'label' => "{$label}: ombor − dalolatnoma, kg", 'type' => 'mass'],
-                ['key' => "{$metal->value}_wh_diff_pct", 'label' => "{$label}: ombor − dalolatnoma, %", 'type' => 'percent'],
+                $q('theoretical', 'nazariy'),
+                $q('act', 'dalolatnoma'),
+                $q('warehouse', 'ombor'),
+                $q('act_diff', 'dalolatnoma − nazariy'),
+                ['key' => "{$m->code}_act_diff_pct", 'label' => "{$m->name}: dalolatnoma − nazariy, %", 'type' => 'percent'],
+                $q('wh_diff', 'ombor − dalolatnoma'),
+                ['key' => "{$m->code}_wh_diff_pct", 'label' => "{$m->name}: ombor − dalolatnoma, %", 'type' => 'percent'],
             );
         }
 
@@ -84,16 +84,15 @@ final class MetalBalanceReport extends Report
             'extracted_length_m' => $balance['extracted_length_m'],
         ];
 
-        foreach (Metal::cases() as $metal) {
-            $m = $balance['metals'][$metal->value];
+        foreach ($balance['materials'] as $code => $m) {
             $data += [
-                "{$metal->value}_theoretical" => $m['theoretical_kg'],
-                "{$metal->value}_act" => $m['act_kg'],
-                "{$metal->value}_warehouse" => $m['warehouse_kg'],
-                "{$metal->value}_act_diff_kg" => $m['act_vs_theoretical']['kg'],
-                "{$metal->value}_act_diff_pct" => $m['act_vs_theoretical']['percent'],
-                "{$metal->value}_wh_diff_kg" => $m['warehouse_vs_act']['kg'],
-                "{$metal->value}_wh_diff_pct" => $m['warehouse_vs_act']['percent'],
+                "{$code}_theoretical" => $m['theoretical'],
+                "{$code}_act" => $m['act'],
+                "{$code}_warehouse" => $m['warehouse'],
+                "{$code}_act_diff" => $m['act_vs_theoretical']['value'],
+                "{$code}_act_diff_pct" => $m['act_vs_theoretical']['percent'],
+                "{$code}_wh_diff" => $m['warehouse_vs_act']['value'],
+                "{$code}_wh_diff_pct" => $m['warehouse_vs_act']['percent'],
             ];
         }
 
@@ -103,8 +102,8 @@ final class MetalBalanceReport extends Report
     public function totalColumns(): array
     {
         $columns = [];
-        foreach (Metal::cases() as $metal) {
-            array_push($columns, "{$metal->value}_theoretical", "{$metal->value}_act", "{$metal->value}_warehouse");
+        foreach (MaterialType::forComposition() as $m) {
+            array_push($columns, "{$m->code}_theoretical", "{$m->code}_act", "{$m->code}_warehouse");
         }
 
         return $columns;

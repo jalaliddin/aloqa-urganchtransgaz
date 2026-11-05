@@ -42,3 +42,32 @@ export function rememberBaseLayer(key: BaseLayerKey) {
     // Storage may be unavailable (private mode) — the choice simply is not remembered
   }
 }
+
+/**
+ * Cached ArcGIS map services (Esri World Imagery and the like) publish /tilemap/{level}/{row}/{col}/{h}/{w}
+ * telling which tiles actually hold data. Beyond the imagery depth of an area they otherwise answer HTTP 200
+ * with a "Map data not yet available" picture. null for providers without such a service.
+ */
+export function arcgisTilemapBase(url: string): string | null {
+  const match = url.match(/^(https?:\/\/[^?#]+\/MapServer)\/tile\/\{z\}\/\{y\}\/\{x\}/)
+  return match ? `${match[1]}/tilemap` : null
+}
+
+/** Web-mercator tile containing a point at a zoom level. */
+export function tileAt(lat: number, lng: number, level: number): { x: number; y: number } {
+  const n = 2 ** level
+  const rad = (lat * Math.PI) / 180
+  return {
+    x: Math.min(n - 1, Math.max(0, Math.floor(((lng + 180) / 360) * n))),
+    y: Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * n))),
+  }
+}
+
+/** Tilemap request for the 3 × 3 tiles around a point (the area being looked at). */
+export function tilemapUrl(base: string, lat: number, lng: number, level: number): string {
+  const { x, y } = tileAt(lat, lng, level)
+  const n = 2 ** level
+  const left = Math.max(0, Math.min(n - 3, x - 1))
+  const top = Math.max(0, Math.min(n - 3, y - 1))
+  return `${base}/${level}/${top}/${left}/3/3?f=json`
+}

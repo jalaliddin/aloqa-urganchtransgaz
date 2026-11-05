@@ -85,6 +85,7 @@ class CableLineRequest extends FormRequest
                 'segments.*.laying_type' => ['nullable', Rule::enum(LayingType::class)],
                 'segments.*.depth_m' => ['nullable', 'numeric', 'min:0', 'max:50'],
                 'segments.*.design_length_m' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
+                'segments.*.parallel_cable_count' => ['nullable', 'integer', 'min:1', 'max:50'],
                 'segments.*.technical_condition' => ['nullable', Rule::enum(TechnicalCondition::class)],
                 'segments.*.usage_status' => ['nullable', Rule::enum(UsageStatus::class)],
                 'segments.*.risk_level' => ['nullable', Rule::enum(RiskLevel::class)],

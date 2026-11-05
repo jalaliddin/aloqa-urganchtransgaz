@@ -9,13 +9,16 @@ use App\Enums\GeometrySource;
 use App\Enums\MetalCalculationTrigger;
 use App\Enums\UsageStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
+use App\Models\ParallelCableInstance;
 use App\Models\User;
 use App\Support\Decimal;
 use App\Support\Format;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Registry: cable lines and their segments. Workflow-driven fields
@@ -147,6 +150,7 @@ final class CableRegistryService
             }
 
             $segment->save();
+            $this->syncCables($segment);
 
             if ($refresh) {
                 $this->aggregator->refresh($line);
@@ -168,6 +172,9 @@ final class CableRegistryService
             }
 
             $segment->fill([...Arr::except($data, [...self::WORKFLOW_FIELDS, 'geometry']), 'updated_by' => $user->id])->save();
+            if ($segment->wasChanged('parallel_cable_count')) {
+                $this->syncCables($segment);
+            }
             $this->aggregator->refresh($segment->cableLine);
 
             return $segment;
@@ -321,6 +328,63 @@ final class CableRegistryService
                 'usage_requires_inspection',
             );
         }
+    }
+
+    /**
+     * Keeps one row per parallel cable. Cables are added at the end; when the count goes down only the last
+     * ones without any history (dismantling, missing parts, own composition) may go.
+     */
+    private function syncCables(CableSegment $segment): void
+    {
+        $wanted = max(1, (int) $segment->parallel_cable_count);
+        $cables = $segment->cables()->get();
+
+        for ($sequence = $cables->count() + 1; $sequence <= $wanted; $sequence++) {
+            $segment->cables()->create(['sequence' => $sequence]);
+        }
+
+        $extra = $cables->sortByDesc('sequence')->take(max(0, $cables->count() - $wanted));
+        foreach ($extra as $cable) {
+            $used = $cable->dismantlingOrders()->exists() || $cable->events()->exists() || $cable->compositions()->exists()
+                || CableIncident::query()->where('parallel_cable_instance_id', $cable->id)->exists();
+            if ($used) {
+                throw ValidationException::withMessages(['parallel_cable_count' => [
+                    "{$cable->displayName()} bo'yicha demontaj, hodisa yoki tarkib yozuvi bor — kabellar sonini kamaytirib bo'lmaydi. Kabellar uchastka bo'ylab turlicha bo'lsa, uchastkani bo'ling.",
+                ]]);
+            }
+            $cable->delete();
+        }
+    }
+
+    /**
+     * Per-cable details: own type, label, core count, condition. Usage "not in use" still needs an inspection.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateCable(ParallelCableInstance $cable, array $data, User $user): ParallelCableInstance
+    {
+        if (($data['usage_status'] ?? null) === UsageStatus::NotInUse->value && $cable->usage_status !== UsageStatus::NotInUse) {
+            $this->guardUsageStatus($cable->segment, ['usage_status' => UsageStatus::NotInUse->value], $cable->segment->cableLine);
+        }
+
+        return DB::transaction(function () use ($cable, $data, $user): ParallelCableInstance {
+            $previousType = $cable->cable_type_id;
+            $cable->update(Arr::only($data, ['label', 'cable_type_id', 'core_count', 'technical_condition', 'usage_status', 'notes']));
+            $segment = $cable->segment;
+            $segment->forceFill(['updated_by' => $user->id])->saveQuietly();
+            $this->aggregator->refresh($segment->cableLine);
+
+            // The composition (and the theoretical quantity) may follow the cable's own type
+            if ($cable->wasChanged('cable_type_id')) {
+                $this->metals->snapshotSegment($segment->load('cables'), MetalCalculationTrigger::CableTypeChanged, $user, [
+                    'parallel_cable_instance_id' => $cable->id,
+                    'previous_cable_type_id' => $previousType,
+                    'cable_type_id' => $cable->cable_type_id,
+                ]);
+            }
+
+            return $cable;
+        });
     }
 
     /** @return list<string>|null */

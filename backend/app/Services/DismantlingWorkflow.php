@@ -11,7 +11,6 @@ use App\Enums\DismantlingEventType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\DismantlingStatus;
 use App\Enums\DocumentType;
-use App\Enums\Metal;
 use App\Enums\MetalCalculationTrigger;
 use App\Enums\SegmentInspectionStatus;
 use App\Exceptions\BusinessRuleException;
@@ -21,6 +20,8 @@ use App\Models\CableSegment;
 use App\Models\DismantlingEvent;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
+use App\Models\MaterialType;
+use App\Models\ParallelCableInstance;
 use App\Models\User;
 use App\Support\Decimal;
 use App\Support\Format;
@@ -59,6 +60,8 @@ final class DismantlingWorkflow
         private readonly AlertService $alerts,
         private readonly AuditLogger $audit,
         private readonly IncidentService $incidents,
+        private readonly CableLengthService $lengths,
+        private readonly ExpenseService $expenses,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -246,19 +249,19 @@ final class DismantlingWorkflow
             if (! $order->status->acceptsProgress()) {
                 throw new BusinessRuleException('Bajarilgan ish faqat "Jarayonda" yoki "Qisman bajarilgan" holatida kiritiladi.', rule: 'invalid_status');
             }
-            if (! empty($data['cable_segment_id']) && ! $order->segments()->whereKey($data['cable_segment_id'])->exists()) {
-                throw ValidationException::withMessages(['cable_segment_id' => ['Uchastka ushbu topshiriqqa kiritilmagan.']]);
-            }
+            $data = $this->resolveProgressCable($order, $data);
         }
 
         $event = DB::transaction(function () use ($order, $type, $data, $user): DismantlingEvent {
-            $event = $this->event($order, $type, $user, Arr::only($data, ['occurred_at', 'cable_segment_id', 'extracted_length_m', 'description']));
+            $event = $this->event($order, $type, $user, Arr::only($data, ['occurred_at', 'cable_segment_id', 'parallel_cable_instance_id', 'extracted_length_m', 'description']));
 
             if ($type === DismantlingEventType::Progress) {
                 $order->update([
                     'actual_length_m' => Decimal::sum($order->events()->where('type', DismantlingEventType::Progress->value)->pluck('extracted_length_m')),
                     'updated_by' => $user->id,
                 ]);
+                // Proportional expense shares follow the dismantled cable metres
+                $this->expenses->reallocateOrder($order);
             }
 
             return $event;
@@ -279,6 +282,9 @@ final class DismantlingWorkflow
             // Extracted cable and a part recorded as stolen must not overlap on one segment
             if ($event->cable_segment_id !== null) {
                 $this->incidents->checkSegmentBalance($event->segment);
+            }
+            if ($event->parallel_cable_instance_id !== null) {
+                $this->checkCableExtraction($event->cable);
             }
         }
 
@@ -308,18 +314,24 @@ final class DismantlingWorkflow
             throw ValidationException::withMessages(['document_id' => ['Ushbu topshiriqqa biriktirilgan demontaj dalolatnomasini tanlang.']]);
         }
 
-        $columns = array_map(fn (Metal $m) => $m->actColumn(), Metal::cases());
         $isCorrection = $order->act_masses_recorded_at !== null;
         if ($isCorrection && blank($data['reason'] ?? null)) {
-            throw ValidationException::withMessages(['reason' => ['Avval kiritilgan massani tuzatish uchun sabab kiritilishi shart.']]);
+            throw ValidationException::withMessages(['reason' => ['Avval kiritilgan miqdorni tuzatish uchun sabab kiritilishi shart.']]);
         }
 
-        $old = Arr::only($order->getAttributes(), $columns);
-        DB::transaction(function () use ($order, $data, $user, $document, $columns, $old, $isCorrection): void {
+        $old = $this->actSnapshot($order);
+        DB::transaction(function () use ($order, $data, $user, $document, $old, $isCorrection): void {
+            // The act is restated as a whole: every material it names, in the material's own unit
+            $types = MaterialType::query()->whereIn('id', collect($data['items'])->pluck('material_type_id'))->get()->keyBy('id');
+            $order->actMaterials()->delete();
+            foreach ($data['items'] as $item) {
+                $order->actMaterials()->create([
+                    'material_type_id' => $item['material_type_id'],
+                    'quantity' => $item['quantity'],
+                    'unit' => $types[$item['material_type_id']]->unit,
+                ]);
+            }
             $order->forceFill([
-                'act_aluminium_kg' => $data['aluminium_kg'] ?? null,
-                'act_lead_kg' => $data['lead_kg'] ?? null,
-                'act_copper_kg' => $data['copper_kg'] ?? null,
                 'act_masses_document_id' => $document->id,
                 'act_masses_recorded_by' => $user->id,
                 'act_masses_recorded_at' => now(),
@@ -330,7 +342,7 @@ final class DismantlingWorkflow
                 $isCorrection ? 'act_masses_corrected' : 'act_masses_recorded',
                 $order,
                 $isCorrection ? $old : null,
-                Arr::only($order->getAttributes(), [...$columns, 'act_masses_document_id']),
+                [...$this->actSnapshot($order), 'act_masses_document_id' => $document->id],
                 $data['reason'] ?? null,
             );
             app(MetalMassCalculator::class)->snapshotOrder($order, MetalCalculationTrigger::ActRecorded, $user);
@@ -341,30 +353,37 @@ final class DismantlingWorkflow
         return $order;
     }
 
-    /** Raises a review alert for every metal whose act mass differs from theory beyond the tolerance. */
+    /** Raises a review alert for every material whose act / warehouse quantity differs beyond the tolerance. */
     public function checkMetalBalance(DismantlingOrder $order): void
     {
         $balance = app(MetalMassCalculator::class)->orderBalance($order);
 
-        foreach (Metal::cases() as $metal) {
-            $row = $balance['metals'][$metal->value];
-            foreach (['act_vs_theoretical' => ['act_kg', 'theoretical_kg', 'dalolatnoma', 'nazariy'], 'warehouse_vs_act' => ['warehouse_kg', 'act_kg', 'ombor', 'dalolatnoma']] as $key => [$a, $b, $labelA, $labelB]) {
+        foreach ($balance['materials'] as $code => $row) {
+            foreach (['act_vs_theoretical' => ['act', 'theoretical', 'dalolatnoma', 'nazariy'], 'warehouse_vs_act' => ['warehouse', 'act', 'ombor', 'dalolatnoma']] as $key => [$a, $b, $labelA, $labelB]) {
                 if ($row[$key]['exceeds'] !== true) {
                     continue;
                 }
+                $unit = $row['unit'];
                 $this->alerts->raise(
                     AlertType::MetalDiscrepancy,
                     sprintf(
-                        '%s, %s: %s bo\'yicha %s kg, %s bo\'yicha %s kg (farq %s kg, %s%%). Tekshirish talab qilinadi.',
-                        $order->number, $metal->label(), $labelA, Format::number($row[$a], 3), $labelB, Format::number($row[$b], 3),
-                        Format::number($row[$key]['kg'], 3), $row[$key]['percent'] === null ? '—' : Format::number($row[$key]['percent'], 2),
+                        "%s, %s: %s bo'yicha %s %s, %s bo'yicha %s %s (farq %s %s, %s%%). Tekshirish talab qilinadi.",
+                        $order->number, $row['name'], $labelA, Format::number($row[$a], 3), $unit, $labelB, Format::number($row[$b], 3), $unit,
+                        Format::number($row[$key]['value'], 3), $unit, $row[$key]['percent'] === null ? '—' : Format::number($row[$key]['percent'], 2),
                     ),
                     $order,
-                    data: ['metal' => $metal->value, 'comparison' => $key, ...$row[$key]],
-                    fingerprintSuffix: $metal->value.':'.$key,
+                    data: ['material' => $code, 'unit' => $unit, 'comparison' => $key, ...$row[$key]],
+                    fingerprintSuffix: $code.':'.$key,
                 );
             }
         }
+    }
+
+    /** @return array<string, string> material code => quantity in the act */
+    private function actSnapshot(DismantlingOrder $order): array
+    {
+        return $order->actMaterials()->with('materialType:id,code')->get()
+            ->mapWithKeys(fn ($m) => [$m->materialType->code => (string) $m->quantity])->all();
     }
 
     /**
@@ -437,84 +456,117 @@ final class DismantlingWorkflow
     }
 
     /**
-     * @param  list<array{id: int, planned_length_m?: string|float|null}>  $input
-     * @return Collection<int, array{segment: CableSegment, planned_length_m: string}>
+     * Segments and the cables of each to remove. Without cable_ids every cable still in the ground is taken;
+     * a parallel cable left out stays where it is.
+     *
+     * @param  list<array{id: int, planned_length_m?: string|float|null, cable_ids?: list<int>|null}>  $input
+     * @return Collection<int, array{segment: CableSegment, cables: Collection<int, ParallelCableInstance>, planned_length_m: string}>
      */
     private function resolveSegments(CableLine $line, array $input): Collection
     {
         $byId = collect($input)->keyBy(fn ($row) => (int) $row['id']);
-        $segments = $line->segments()->whereIn('id', $byId->keys())->get();
+        $segments = $line->segments()->with('cables')->whereIn('id', $byId->keys())->get();
 
         if ($segments->count() !== $byId->count()) {
             throw ValidationException::withMessages(['segments' => ['Uchastkalar tanlangan liniyaga tegishli bo\'lishi kerak.']]);
         }
 
-        $finished = $segments->filter(fn (CableSegment $s) => in_array($s->dismantling_status, [DismantlingStatus::Completed, DismantlingStatus::LeftInPlace], true));
-        if ($finished->isNotEmpty()) {
-            throw ValidationException::withMessages(['segments' => ['Demontaji yakunlangan uchastkalar: '.$finished->pluck('code')->join(', ')]]);
-        }
+        $finished = fn (ParallelCableInstance $c) => in_array($c->dismantling_status, [DismantlingStatus::Completed, DismantlingStatus::LeftInPlace], true);
 
-        return $segments->map(fn (CableSegment $segment) => [
-            'segment' => $segment,
-            'planned_length_m' => (string) ($byId[$segment->id]['planned_length_m'] ?? $segment->bookLength() ?? '0'),
-        ])->values();
+        return $segments->map(function (CableSegment $segment) use ($byId, $finished): array {
+            $row = $byId[$segment->id];
+            $requested = isset($row['cable_ids']) ? array_map('intval', (array) $row['cable_ids']) : null;
+
+            if ($requested === null) {
+                $cables = $segment->cables->reject($finished)->values();
+            } else {
+                $cables = $segment->cables->whereIn('id', $requested)->values();
+                if ($cables->count() !== count(array_unique($requested))) {
+                    throw ValidationException::withMessages(['segments' => ["{$segment->code}: tanlangan kabel ushbu uchastkaga tegishli emas."]]);
+                }
+                if ($cables->contains($finished)) {
+                    throw ValidationException::withMessages(['segments' => ["{$segment->code}: demontaji yakunlangan kabelni qayta kiritib bo\'lmaydi."]]);
+                }
+            }
+
+            if ($cables->isEmpty()) {
+                throw ValidationException::withMessages(['segments' => ["Demontaji yakunlangan uchastka: {$segment->code}"]]);
+            }
+
+            return [
+                'segment' => $segment,
+                'cables' => $cables,
+                // Planned cable metres: the route of each chosen cable unless given explicitly
+                'planned_length_m' => (string) ($row['planned_length_m'] ?? $this->lengths->forCables($segment, $cables->count()) ?? '0'),
+            ];
+        })->values();
     }
 
-    /** One segment may belong to only one active order. */
+    /** One cable may belong to only one active order (its parallel neighbour may be in another). */
     private function assertNoDuplicates(Collection $segments, ?int $exceptOrderId = null): void
     {
-        $ids = $segments->pluck('segment.id');
+        $ids = $segments->flatMap(fn ($row) => $row['cables']->pluck('id'));
 
         $conflicts = DismantlingOrder::query()
             ->active()
             ->when($exceptOrderId, fn ($q) => $q->whereKeyNot($exceptOrderId))
-            ->whereHas('segments', fn ($q) => $q->whereIn('cable_segments.id', $ids))
-            ->with(['segments' => fn ($q) => $q->whereIn('cable_segments.id', $ids)])
+            ->whereHas('cables', fn ($q) => $q->whereIn('parallel_cable_instances.id', $ids))
+            ->with(['cables' => fn ($q) => $q->whereIn('parallel_cable_instances.id', $ids), 'cables.segment:id,code'])
             ->get();
 
         if ($conflicts->isEmpty()) {
             return;
         }
 
-        $details = $conflicts->map(fn (DismantlingOrder $o) => $o->number.': '.$o->segments->pluck('code')->join(', '))->join('; ');
+        $details = $conflicts->map(fn (DismantlingOrder $o) => $o->number.': '.$o->cables->map(fn ($c) => $c->segment->code.' '.$c->displayName())->join(', '))->join('; ');
+        $segmentIds = $conflicts->flatMap->cables->pluck('cable_segment_id')->unique();
 
-        foreach ($segments->pluck('segment')->whereIn('id', $conflicts->flatMap->segments->pluck('id')) as $segment) {
+        foreach ($segments->pluck('segment')->whereIn('id', $segmentIds) as $segment) {
             $this->alerts->raise(
                 AlertType::DuplicateDismantlingOrder,
-                "{$segment->code}: uchastka uchun takroriy demontaj topshirig'i yaratishga urinish qayd etildi ({$details}).",
+                "{$segment->code}: kabel uchun takroriy demontaj topshirig'i yaratishga urinish qayd etildi ({$details}).",
                 $segment,
                 data: ['active_orders' => $conflicts->pluck('number')],
             );
         }
 
-        throw ValidationException::withMessages(['segments' => ["Uchastkalar boshqa faol demontaj topshirig'iga kiritilgan: {$details}"]]);
+        throw ValidationException::withMessages(['segments' => ["Kabellar boshqa faol demontaj topshirig'iga kiritilgan: {$details}"]]);
     }
 
-    /** @param Collection<int, array{segment: CableSegment, planned_length_m: string}> $segments */
+    /** @param Collection<int, array{segment: CableSegment, cables: Collection<int, ParallelCableInstance>, planned_length_m: string}> $segments */
     private function syncSegments(DismantlingOrder $order, Collection $segments): void
     {
-        $previous = $order->segments()->get();
+        $previousCables = $order->cables()->get();
 
         $order->segments()->sync($segments->mapWithKeys(fn ($row) => [
             $row['segment']->id => ['planned_length_m' => $row['planned_length_m']],
         ])->all());
+        $cableIds = $segments->flatMap(fn ($row) => $row['cables']->pluck('id'))->all();
+        $order->cables()->sync($cableIds);
 
         $order->update([
             'planned_length_m' => Decimal::sum($segments->pluck('planned_length_m')),
             'is_complex' => $segments->contains(fn ($row) => $row['segment']->isComplex()),
         ]);
 
-        foreach ($previous->whereNotIn('id', $segments->pluck('segment.id')) as $removed) {
+        // Cables taken out of the order go back to "not planned"
+        foreach ($previousCables->whereNotIn('id', $cableIds) as $removed) {
             $removed->update(['dismantling_status' => DismantlingStatus::NotPlanned]);
+            $this->aggregator->refreshSegment($removed->segment);
         }
 
         $this->applySegmentStatus($order, $order->status);
     }
 
+    /** The order's status goes to its cables; each segment then follows its cables. */
     private function applySegmentStatus(DismantlingOrder $order, DismantlingOrderStatus $status): void
     {
-        foreach ($order->segments()->get() as $segment) {
-            $segment->update(['dismantling_status' => $status->segmentStatus()]);
+        $cables = $order->cables()->with('segment')->get();
+        foreach ($cables as $cable) {
+            $cable->update(['dismantling_status' => $status->segmentStatus()]);
+        }
+        foreach ($cables->pluck('segment')->unique('id') as $segment) {
+            $this->aggregator->refreshSegment($segment);
         }
 
         $this->aggregator->refresh($order->cableLine()->first());
@@ -544,9 +596,73 @@ final class DismantlingWorkflow
         );
     }
 
+    /**
+     * Progress is recorded per cable. A segment with one cable in the order needs no choice; with several
+     * the cable must be named, so removing one parallel cable is never booked against the other.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function resolveProgressCable(DismantlingOrder $order, array $data): array
+    {
+        $cableId = $data['parallel_cable_instance_id'] ?? null;
+        $segmentId = $data['cable_segment_id'] ?? null;
+
+        if ($cableId !== null) {
+            $cable = $order->cables()->whereKey($cableId)->first();
+            if ($cable === null || ($segmentId !== null && (int) $segmentId !== $cable->cable_segment_id)) {
+                throw ValidationException::withMessages(['parallel_cable_instance_id' => ['Kabel ushbu topshiriqqa kiritilmagan.']]);
+            }
+
+            return [...$data, 'cable_segment_id' => $cable->cable_segment_id];
+        }
+
+        if ($segmentId === null) {
+            return $data;
+        }
+        if (! $order->segments()->whereKey($segmentId)->exists()) {
+            throw ValidationException::withMessages(['cable_segment_id' => ['Uchastka ushbu topshiriqqa kiritilmagan.']]);
+        }
+
+        $cables = $order->cables()->where('cable_segment_id', $segmentId)->get();
+        if ($cables->count() > 1) {
+            throw ValidationException::withMessages(['parallel_cable_instance_id' => ['Uchastkada bir nechta parallel kabel bor — qaysi kabeldan chiqarilganini tanlang.']]);
+        }
+
+        return [...$data, 'parallel_cable_instance_id' => $cables->first()?->id];
+    }
+
+    /** More taken out of one cable than its route length is flagged — the rest must belong to another cable. */
+    private function checkCableExtraction(ParallelCableInstance $cable): void
+    {
+        $route = $this->lengths->perCable($cable->segment);
+        if ($route === null) {
+            return;
+        }
+
+        $extracted = Decimal::sum($cable->events()
+            ->where('type', DismantlingEventType::Progress->value)
+            ->whereHas('order', fn ($q) => $q->where('status', '!=', DismantlingOrderStatus::Cancelled->value))
+            ->pluck('extracted_length_m'));
+
+        if (Decimal::of($extracted)->isGreaterThan(Decimal::of($route))
+            && Decimal::exceedsTolerance($route, $extracted, (float) config('aloqa.tolerance.length_m'), (float) config('aloqa.tolerance.length_percent'))) {
+            $this->alerts->raise(
+                AlertType::LengthDiscrepancy,
+                sprintf('%s, %s: chiqarilgan uzunlik (%s) kabel uzunligidan (%s) ortiq. Boshqa parallel kabelga tegishli qism bo\'lishi mumkin — tekshirish talab qilinadi.', $cable->segment->code, $cable->displayName(), Format::metres($extracted), Format::metres($route)),
+                $cable,
+                data: ['route_length_m' => $route, 'extracted_length_m' => $extracted],
+                organizationId: $cable->segment->organization_id,
+                fingerprintSuffix: 'cable_progress',
+            );
+        }
+    }
+
     private function checkCompletedLength(DismantlingOrder $order): void
     {
-        $book = Decimal::sum($order->segments()->get()->map(fn (CableSegment $s) => $s->bookLength()));
+        // Cable metres of the cables in the order (a parallel cable left in the ground is not expected out)
+        $cables = $order->cables()->with('segment')->get()->groupBy('cable_segment_id');
+        $book = Decimal::sum($cables->map(fn ($group) => $this->lengths->forCables($group->first()->segment, $group->count())));
 
         if (Decimal::exceedsTolerance($book, $order->actual_length_m, (float) config('aloqa.tolerance.length_m'), (float) config('aloqa.tolerance.length_percent'))) {
             $this->alerts->raise(

@@ -5,6 +5,7 @@ import { api } from '@/api/client'
 import type { CableSegment } from '@/api/types'
 import { notifySuccess } from '@/components/common/notify'
 import { ApiErrorAlert } from '@/components/common/States'
+import { formatLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 
 interface SegmentFormModalProps {
@@ -31,6 +32,7 @@ export function SegmentFormModal({ opened, onClose, lineId, segment }: SegmentFo
       laying_type: segment?.laying_type ?? 'underground',
       depth_m: segment?.depth_m ? Number(segment.depth_m) : ('' as number | ''),
       design_length_m: segment?.design_length_m ? Number(segment.design_length_m) : ('' as number | ''),
+      parallel_cable_count: segment?.parallel_cable_count ?? 1,
       technical_condition: segment?.technical_condition ?? 'unknown',
       usage_status: segment?.usage_status ?? 'unknown',
       risk_level: segment?.risk_level ?? 'low',
@@ -76,8 +78,21 @@ export function SegmentFormModal({ opened, onClose, lineId, segment }: SegmentFo
             <Select label="Yotqizish turi" required data={laying.selectData} allowDeselect={false} {...form.getInputProps('laying_type')} />
             <Group grow align="flex-start">
               <NumberInput label="Taxminiy chuqurlik, m" min={0} max={50} decimalScale={2} {...form.getInputProps('depth_m')} />
-              <NumberInput label="Loyiha bo'yicha uzunlik, m" min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('design_length_m')} />
+              <NumberInput label="Loyiha bo'yicha trassa uzunligi, m" min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('design_length_m')} />
             </Group>
+            <NumberInput
+              label="Parallel kabellar soni"
+              description={
+                form.values.parallel_cable_count > 1 && form.values.design_length_m !== ''
+                  ? `Fizik kabel uzunligi: ${formatLength(Number(form.values.design_length_m) * form.values.parallel_cable_count)} (trassa × ${form.values.parallel_cable_count})`
+                  : 'Bitta transheyada yonma-yon yotqizilgan kabellar'
+              }
+              min={1}
+              max={50}
+              allowDecimal={false}
+              allowNegative={false}
+              {...form.getInputProps('parallel_cable_count')}
+            />
             <Select label="Texnik holat" data={condition.selectData} allowDeselect={false} {...form.getInputProps('technical_condition')} />
             <Select
               label="Aloqa tizimida foydalanish"

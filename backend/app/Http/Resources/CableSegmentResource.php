@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Models\CableSegment;
+use App\Services\CableLengthService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -27,6 +28,26 @@ class CableSegmentResource extends JsonResource
             'depth_m' => $this->depth_m,
             'design_length_m' => $this->design_length_m,
             'measured_length_m' => $this->measured_length_m,
+            // Route metres (what the map draws once) and cable metres (route × parallel cables)
+            'route_length_m' => app(CableLengthService::class)->route($this->resource),
+            'parallel_cable_count' => $this->parallel_cable_count,
+            'physical_length_m' => app(CableLengthService::class)->physical($this->resource),
+            'cables' => $this->whenLoaded('cables', fn () => $this->cables->map(fn ($c) => [
+                'id' => $c->id,
+                'sequence' => $c->sequence,
+                'name' => $c->displayName(),
+                'label' => $c->label,
+                'cable_type_id' => $c->cable_type_id,
+                'cable_type' => $c->cableType ? ['id' => $c->cableType->id, 'name' => $c->cableType->name] : null,
+                'core_count' => $c->core_count,
+                // Own values when set; otherwise the segment's (inspections record them per segment)
+                'technical_condition' => $c->technical_condition?->value,
+                'usage_status' => $c->usage_status?->value,
+                'effective_technical_condition' => $c->effectiveTechnicalCondition()->value,
+                'effective_usage_status' => $c->effectiveUsageStatus()->value,
+                'dismantling_status' => $c->dismantling_status->value,
+                'notes' => $c->notes,
+            ])),
             'geometry_length_m' => $this->geometry_length_m,
             'geometry' => $this->geometry,
             'geometry_source' => $this->geometry_source?->value,

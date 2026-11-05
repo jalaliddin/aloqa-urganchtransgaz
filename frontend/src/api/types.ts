@@ -23,6 +23,8 @@ export interface MapSettings {
   satellite_url: string | null
   satellite_attribution: string | null
   satellite_max_native_zoom: number
+  /** Deepest level the scheme tile server serves; closer levels upscale */
+  max_native_zoom: number
   /** Place names over the imagery ("Gibrid"); null = no hybrid variant */
   satellite_labels_url: string | null
   wms_layers: WmsLayer[]
@@ -37,8 +39,25 @@ export interface WmsLayer {
   attribution?: string
 }
 
+/** Material dictionary entry (metals of the cable composition, cable and scrap for the warehouse). */
+export interface MaterialTypeItem {
+  id: number
+  code: string
+  name: string
+  category: 'metal' | 'cable' | 'scrap' | 'other'
+  /** Same values as the warehouse unit: kg | m | pcs */
+  unit: string
+  is_composition: boolean
+  is_active: boolean
+  sort_order?: number
+  is_system?: boolean
+  notes?: string | null
+  in_use?: boolean
+}
+
 export interface Meta {
   enums: Record<string, EnumOption[]>
+  material_types: MaterialTypeItem[]
   roles: { value: string; label: string }[]
   map: MapSettings
   tolerance: { length_m: number; length_percent: number; material_percent: number; metal_percent: number }
@@ -117,7 +136,33 @@ export interface CableSegment {
   inspection_status: string
   dismantling_status: string
   notes: string | null
+  /** Route metres: drawn once on the map */
+  route_length_m: Decimal | null
+  /** Cables laid side by side in the trench (1 = a single cable) */
+  parallel_cable_count: number
+  /** Cable metres = route × parallel cables (dismantling, warehouse, metal and cost use this) */
+  physical_length_m: Decimal | null
+  cables?: ParallelCable[]
   line?: { id: number; registry_number: string; name: string }
+}
+
+/** One of the cables laid in a segment's trench. */
+export interface ParallelCable {
+  id: number
+  sequence: number
+  name: string
+  label: string | null
+  /** null = the line's type */
+  cable_type_id: number | null
+  cable_type: { id: number; name: string } | null
+  core_count: number | null
+  /** Own values; null = follows the segment */
+  technical_condition: string | null
+  usage_status: string | null
+  effective_technical_condition: string
+  effective_usage_status: string
+  dismantling_status: string
+  notes: string | null
 }
 
 export interface CableLine {
@@ -144,6 +189,8 @@ export interface CableLine {
   end_point: string | null
   design_length_m: Decimal | null
   measured_length_m: Decimal | null
+  /** Cable metres over all segments (route × parallel cables) */
+  physical_length_m: Decimal | null
   inventory_number?: string | null
   initial_cost?: Decimal | null
   accumulated_depreciation?: Decimal | null
@@ -277,6 +324,9 @@ export interface DismantlingEvent {
   to_status: string | null
   occurred_at: string
   segment_code: string | null
+  /** One of the segment's parallel cables */
+  cable_id: number | null
+  cable_name: string | null
   extracted_length_m: Decimal | null
   description: string | null
   user: string | null
@@ -315,6 +365,10 @@ export interface DismantlingOrder {
     code: string
     name: string | null
     planned_length_m: Decimal | null
+    route_length_m: Decimal | null
+    parallel_cable_count: number
+    /** Cables of this segment taken into the order */
+    cables: { id: number; name: string; dismantling_status: string; extracted_length_m: Decimal }[]
     risk_level: string
     complexity_flags: string[]
     inspection_status: string
@@ -327,14 +381,15 @@ export interface DismantlingOrder {
   material_receipts?: { id: number; number: string; receipt_date: string; status: string }[]
   checks?: Record<string, string[]> & { required_approvals?: string[] }
   act_masses: {
-    aluminium_kg: Decimal | null
-    lead_kg: Decimal | null
-    copper_kg: Decimal | null
+    /** Per material in its own unit; a material not listed is unknown */
+    items?: { material_type_id: number; code: string; name: string; unit: string; quantity: Decimal }[]
     document_id: number | null
     recorded_by?: string | null
     recorded_at: string | null
   }
   metal_balance?: OrderMetalBalance
+  /** Only for users who may see expense amounts */
+  expenses_summary?: ExpenseSummary
   created_by?: string | null
   created_by_id: number | null
   created_at: string
@@ -367,7 +422,8 @@ export interface WarehouseTransaction {
 
 export interface MaterialItem {
   id: number
-  material_type: string
+  material_type_id: number
+  material_type: { id: number; code: string; name: string; unit: string } | null
   description: string | null
   unit: string
   handed_over_quantity: Decimal
@@ -461,6 +517,10 @@ export interface DashboardData {
     lines_count: number
     segments_count: number
     total_length_m: Decimal
+    /** Route km of the registry (map length) */
+    route_length_m: Decimal
+    /** Cable-km: route × parallel cables */
+    physical_length_m: Decimal
     inventoried_length_m: Decimal
     planned_dismantling_length_m: Decimal
     dismantled_length_m: Decimal
@@ -473,10 +533,18 @@ export interface DashboardData {
     segments_without_geometry: number
     open_alerts: number
   }
-  metals: Record<
-    MetalKey,
-    { theoretical_kg: Decimal; theoretical_complete: boolean; unknown_segments: number; act_kg: Decimal; warehouse_kg: Decimal }
-  >
+  /** One row per composition material, in its own unit */
+  metals: {
+    material_type_id: number
+    code: string
+    name: string
+    unit: string
+    theoretical: Decimal
+    theoretical_complete: boolean
+    unknown_segments: number
+    act: Decimal
+    warehouse: Decimal
+  }[]
   /** Stolen / missing cable — separate from dismantled and received figures */
   incidents: Record<'confirmed' | 'suspected' | 'shortage', { count: number; length_m: Decimal }> & { without_basis: number }
   by_organization: {
@@ -485,6 +553,7 @@ export interface DashboardData {
     is_demo: boolean
     lines_count: number
     total_length_m: Decimal
+    physical_length_m: Decimal
     inventoried_length_m: Decimal
     planned_length_m: Decimal
     dismantled_length_m: Decimal
@@ -520,6 +589,7 @@ export interface ReportColumn {
   key: string
   label: string
   type: string
+  unit?: string
 }
 
 export interface ReportDefinition {
@@ -528,6 +598,7 @@ export interface ReportDefinition {
   columns: ReportColumn[]
   status_filter: string | null
   date_label: string | null
+  extra_filters?: ('dismantling_order_id' | 'cable_type_id' | 'cable_segment_id' | 'category_id')[]
 }
 
 export interface MapFeatureProperties {
@@ -553,6 +624,8 @@ export interface MapFeatureProperties {
   measured_length_m: Decimal | null
   geometry_length_m: Decimal | null
   geometry_source: string | null
+  parallel_cable_count: number
+  physical_length_m: Decimal | null
   is_demo: boolean
 }
 
@@ -568,20 +641,29 @@ export interface MapFeatureCollection {
   features: MapFeature[]
 }
 
-// ── Non-ferrous metal content ────────────────────────────────────────────────
-// kg/m and masses are decimal strings; null always means "unknown" (never 0).
+// ── Material content (dynamic dictionary) ────────────────────────────────────
+// Quantities are decimal strings in the material's own unit (kg, m, pcs); per metre of cable in a
+// composition. null always means "unknown" — never 0 (0 is a checked "none").
 
-export type MetalKey = 'aluminium' | 'lead' | 'copper'
-export const METALS: MetalKey[] = ['aluminium', 'lead', 'copper']
+export type CompositionScope = 'cable_type' | 'cable_line' | 'cable_segment' | 'parallel_cable'
+
+export interface CompositionItem {
+  material_type_id: number
+  code: string
+  name: string
+  unit: string
+  quantity_per_m: Decimal | null
+  note: string | null
+}
 
 export interface MetalComposition {
   id: number
-  scope_type: 'cable_type' | 'cable_line' | 'cable_segment'
+  scope_type: CompositionScope
   scope_id: number
   scope_label: string | null
-  aluminium_kg_per_m: Decimal | null
-  lead_kg_per_m: Decimal | null
-  copper_kg_per_m: Decimal | null
+  /** Materials restated at this level; a material not listed is inherited from the less specific level */
+  items: CompositionItem[]
+  effective_from: string | null
   source_type: string
   source_reference: string
   document_id: number | null
@@ -616,18 +698,47 @@ export interface CableTypeItem {
   compositions?: MetalComposition[]
 }
 
+export interface MaterialRef {
+  material_type_id: number
+  code: string
+  name: string
+  unit: string
+}
+
+/** One material of one cable (or a segment's sum over its cables). */
+export interface MaterialQuantity extends MaterialRef {
+  quantity_per_m: Decimal | null
+  theoretical: Decimal | null
+  known: boolean
+  scope: CompositionScope | null
+  composition_id: number | null
+  /** Segment level: cables have different values per metre */
+  mixed?: boolean
+  known_part?: Decimal
+}
+
+export interface CableMetalRow {
+  cable_id: number
+  name: string
+  length_m: Decimal | null
+  complete: boolean
+  materials: Record<string, MaterialQuantity>
+}
+
 export interface SegmentMetalRow {
   segment_id: number
   code: string
+  /** Route metres */
   length_m: Decimal | null
-  composition_id: number | null
-  scope: 'cable_type' | 'cable_line' | 'cable_segment' | null
+  parallel_cable_count: number
+  physical_length_m: Decimal | null
   complete: boolean
-  metals: Record<MetalKey, { kg_per_m: Decimal | null; theoretical_kg: Decimal | null; known: boolean }>
+  materials: Record<string, MaterialQuantity>
+  cables: CableMetalRow[]
 }
 
-export interface MetalTotals {
-  known_kg: Decimal
+export interface MaterialTotals extends MaterialRef {
+  known: Decimal
   complete: boolean
   unknown_segments: string[]
 }
@@ -638,9 +749,7 @@ export interface MetalCalculationEntry {
   trigger: string
   composition_id: number | null
   length_m: Decimal | null
-  aluminium_kg: Decimal | null
-  lead_kg: Decimal | null
-  copper_kg: Decimal | null
+  materials: Record<string, { material_type_id: number; unit: string; quantity_per_m: Decimal | null; theoretical: Decimal | null }>
   is_complete: boolean
   details: Record<string, unknown> | null
   calculated_by: string | null
@@ -650,17 +759,30 @@ export interface MetalCalculationEntry {
 export interface LineMetalContent {
   cable_type: { id: number; name: string; code: string } | null
   segments: SegmentMetalRow[]
-  totals: Record<MetalKey, MetalTotals>
+  totals: Record<string, MaterialTotals>
   complete: boolean
+  materials: { id: number; code: string; name: string; unit: string }[]
   versions: MetalComposition[]
   history: MetalCalculationEntry[]
   can: { submit: boolean }
 }
 
-export interface MassDifference {
-  kg: Decimal | null
+export interface QuantityDifference {
+  value: Decimal | null
   percent: number | null
   exceeds: boolean | null
+}
+
+export interface BalanceMaterial extends MaterialRef {
+  theoretical_planned: Decimal | null
+  theoretical: Decimal | null
+  theoretical_known_part: Decimal
+  theoretical_complete: boolean
+  act: Decimal | null
+  warehouse: Decimal | null
+  act_vs_theoretical: QuantityDifference
+  warehouse_vs_act: QuantityDifference
+  warehouse_vs_theoretical: QuantityDifference
 }
 
 export interface OrderMetalBalance {
@@ -668,20 +790,104 @@ export interface OrderMetalBalance {
   unassigned_length_m: Decimal
   tolerance_percent: number
   act_recorded_at: string | null
-  metals: Record<
-    MetalKey,
-    {
-      theoretical_planned_kg: Decimal | null
-      theoretical_kg: Decimal | null
-      theoretical_known_part_kg: Decimal
-      theoretical_complete: boolean
-      act_kg: Decimal | null
-      warehouse_kg: Decimal | null
-      act_vs_theoretical: MassDifference
-      warehouse_vs_act: MassDifference
-      warehouse_vs_theoretical: MassDifference
-    }
-  >
+  materials: Record<string, BalanceMaterial>
+}
+
+// ── Dismantling expenses ─────────────────────────────────────────────────────
+// Money is a decimal string in the installation's currency (UZS). Kept apart from metal values.
+
+export type ExpenseStatus = 'draft' | 'in_review' | 'approved' | 'cancelled'
+export type AllocationMethod = 'direct' | 'proportional' | 'manual'
+
+export interface ExpenseCategory {
+  id: number
+  code: string
+  name: string
+  default_unit_id: number | null
+  default_unit: string | null
+  /** Allowed units; empty = any active unit */
+  unit_ids: number[]
+  is_active: boolean
+  is_system: boolean
+  sort_order: number
+  notes: string | null
+}
+
+export interface MeasurementUnit {
+  id: number
+  code: string
+  name: string
+  is_active: boolean
+  sort_order: number
+}
+
+export interface ExpenseAllocation {
+  cable_segment_id: number
+  segment_code: string | null
+  parallel_cable_instance_id: number | null
+  share_percent: Decimal
+  amount: Decimal
+  basis_length_m: Decimal | null
+}
+
+export interface DismantlingExpense {
+  id: number
+  number: string
+  organization_id: number
+  dismantling_order_id: number
+  order_number?: string | null
+  category?: { id: number; code: string; name: string }
+  category_id: number
+  description: string
+  unit?: { id: number; code: string; name: string }
+  unit_id: number
+  quantity: Decimal
+  unit_price: Decimal
+  currency: string
+  /** quantity × unit price, computed by the server */
+  amount: Decimal
+  expense_date: string
+  cable_segment_id: number | null
+  segment_code?: string | null
+  parallel_cable_instance_id: number | null
+  allocation_method: AllocationMethod
+  allocations?: ExpenseAllocation[]
+  responsible_person: string | null
+  note: string | null
+  status: ExpenseStatus
+  corrects_expense_id: number | null
+  corrects_number?: string | null
+  corrections?: { id: number; number: string; status: ExpenseStatus; amount: Decimal }[]
+  documents_count?: number
+  created_by?: string | null
+  submitted_by?: string | null
+  submitted_at: string | null
+  approved_by?: string | null
+  approved_at: string | null
+  cancelled_by?: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  created_at: string
+  can?: { update: boolean; submit: boolean; approve: boolean; cancel: boolean; correct: boolean; attach_documents: boolean }
+}
+
+export interface ExpenseSummary {
+  currency: string
+  approved_total: Decimal
+  pending_total: Decimal
+  pending_count: number
+  by_category: { category_id: number; code: string; name: string; amount: Decimal }[]
+  allocated_total: Decimal
+  unallocated_total: Decimal
+  dismantled_length_m: Decimal
+  /** null = "hisoblab bo'lmaydi" (no dismantled length yet) — never 0 */
+  cost_per_cable_m: Decimal | null
+}
+
+export interface ExpenseList {
+  data: DismantlingExpense[]
+  summary: ExpenseSummary
+  can: { create: boolean }
 }
 
 /** Stolen / missing cable part — never counted as dismantled or received material. */
@@ -689,9 +895,8 @@ export type IncidentStatus = 'shortage' | 'suspected' | 'confirmed' | 'dismissed
 
 export interface IncidentMetal {
   length_m: Decimal | null
-  scope: 'cable_type' | 'cable_line' | 'cable_segment' | null
   complete: boolean
-  metals: Record<MetalKey, { kg_per_m: Decimal | null; theoretical_kg: Decimal | null; known: boolean }>
+  materials: Record<string, MaterialRef & { quantity_per_m: Decimal | null; theoretical: Decimal | null; known: boolean }>
 }
 
 export interface IncidentReview {
@@ -719,7 +924,19 @@ export interface CableIncident {
   cable_line_id: number
   line?: { id: number; registry_number: string; name: string }
   cable_segment_id: number
-  segment?: { id: number; code: string; name: string | null; book_length_m: Decimal | null; has_geometry: boolean }
+  segment?: {
+    id: number
+    code: string
+    name: string | null
+    book_length_m: Decimal | null
+    has_geometry: boolean
+    parallel_cable_count: number
+    physical_length_m: Decimal | null
+    cables: { id: number; name: string }[]
+  }
+  /** One of the parallel cables, or null when not known which one */
+  parallel_cable_instance_id: number | null
+  cable_name?: string | null
   /** Type recorded with the incident */
   cable_type?: { id: number; name: string; brand: string | null } | null
   has_geometry: boolean
@@ -746,8 +963,8 @@ export interface IncidentSummaryRow {
   count: number
   length_m: Decimal
   without_basis: number
-  /** known_kg is null when no part of this status has a known composition */
-  metals: Record<MetalKey, { known_kg: Decimal | null; complete: boolean }>
+  /** known is null when no part of this status has a known composition */
+  materials: Record<string, { material_type_id: number; name: string; unit: string; known: Decimal | null; complete: boolean }>
 }
 
 export interface IncidentFeatureProperties {

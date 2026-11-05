@@ -34,6 +34,12 @@ export function formatKm(metres: string | number | null | undefined): string {
   return formatLength(metres, 'km')
 }
 
+/** Physical cable length (route × parallel cables) in cable-km — never mixed with route km. */
+export function formatCableKm(metres: string | number | null | undefined): string {
+  const n = toNumber(metres)
+  return n === null ? '—' : `${grouped(n / 1000, 2)} kabel-km`
+}
+
 export function formatNumber(value: string | number | null | undefined, fractionDigits = 0): string {
   const n = toNumber(value)
   return n === null ? '—' : grouped(n, fractionDigits)
@@ -92,6 +98,29 @@ export function formatMonth(value: string): string {
 export function formatKgPerMetre(value: string | number | null | undefined): string {
   const n = toNumber(value)
   return n === null ? "noma'lum" : `${grouped(n, 6, true)} kg/m`
+}
+
+/** Display label of a material / warehouse unit code. */
+export function unitLabel(unit: string): string {
+  return unit === 'pcs' ? 'dona' : unit
+}
+
+/** Quantity of a material in its own unit (kg, m, dona); null → "noma'lum" (never 0). */
+export function formatMaterialQuantity(value: string | number | null | undefined, unit: string): string {
+  const n = toNumber(value)
+  return n === null ? "noma'lum" : `${grouped(n, 3, true)} ${unitLabel(unit)}`
+}
+
+/** Quantity per metre of cable, e.g. "0,42 kg/m"; null → "noma'lum". */
+export function formatPerMetre(value: string | number | null | undefined, unit: string): string {
+  const n = toNumber(value)
+  return n === null ? "noma'lum" : `${grouped(n, 6, true)} ${unitLabel(unit)}/m`
+}
+
+/** Money per metre; null → "hisoblab bo'lmaydi" (no length to divide by — never shown as 0). */
+export function formatMoneyPerMetre(value: string | number | null | undefined): string {
+  const n = toNumber(value)
+  return n === null ? "hisoblab bo'lmaydi" : `${grouped(n, 2)} so'm/m`
 }
 
 /** Mass in kg; null → "noma'lum" (an unknown mass is never shown as 0). */

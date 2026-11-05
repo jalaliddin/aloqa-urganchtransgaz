@@ -271,7 +271,7 @@ class CableIncidentTest extends FeatureTestCase
         $type = CableType::query()->create(['code' => 'T-2', 'name' => 'TEST TZG', 'brand' => 'TZG']);
         $service = app(MetalCompositionService::class);
         $composition = $service->submit($type, [
-            'aluminium_kg_per_m' => null, 'lead_kg_per_m' => '1.2', 'copper_kg_per_m' => '0.4',
+            'items' => $this->compositionItems(['aluminium' => null, 'lead' => '1.2', 'copper' => '0.4']),
             'source_type' => 'brand_normative', 'source_reference' => 'TEST normativ',
         ], $this->manager);
         $service->approve($composition, $this->user('management'), null);
@@ -283,19 +283,19 @@ class CableIncidentTest extends FeatureTestCase
 
         $this->login($this->user('management'));
         $this->getJson("/api/incidents/{$incident->id}")->assertOk()
-            ->assertJsonPath('data.metal.metals.lead.theoretical_kg', '300.000')
-            ->assertJsonPath('data.metal.metals.copper.theoretical_kg', '100.000')
-            ->assertJsonPath('data.metal.metals.aluminium.theoretical_kg', null);
+            ->assertJsonPath('data.metal.materials.lead.theoretical', '300.000')
+            ->assertJsonPath('data.metal.materials.copper.theoretical', '100.000')
+            ->assertJsonPath('data.metal.materials.aluminium.theoretical', null);
 
         $report = $this->getJson('/api/reports/incident_metals')->assertOk();
-        $this->assertSame('300.000', $report->json('data.0.lead_kg'));
-        $this->assertNull($report->json('data.0.aluminium_kg'));
+        $this->assertSame('300.000', $report->json('data.0.m_lead'));
+        $this->assertNull($report->json('data.0.m_aluminium'));
 
         $summary = collect($this->getJson('/api/incidents/summary')->assertOk()->json('data'))->keyBy('status');
         $this->assertSame('250.00', $summary['suspected']['length_m']);
-        $this->assertFalse($summary['suspected']['metals']['aluminium']['complete']);
-        $this->assertNull($summary['suspected']['metals']['aluminium']['known_kg']);
-        $this->assertSame('300.000', $summary['suspected']['metals']['lead']['known_kg']);
+        $this->assertFalse($summary['suspected']['materials']['aluminium']['complete']);
+        $this->assertNull($summary['suspected']['materials']['aluminium']['known']);
+        $this->assertSame('300.000', $summary['suspected']['materials']['lead']['known']);
         $this->assertSame(0, $summary['confirmed']['count']);
 
         $rows = $this->getJson('/api/reports/incidents')->assertOk()->json('data');

@@ -20,6 +20,22 @@ use Illuminate\Support\Collection;
  */
 final class CableLineAggregator
 {
+    public function __construct(private readonly CableLengthService $lengths) {}
+
+    /**
+     * A segment's dismantling status follows its parallel cables: one cable removed while another stays
+     * makes the segment "partially completed", never "completed".
+     */
+    public function refreshSegment(CableSegment $segment): CableSegment
+    {
+        $statuses = $segment->cables()->pluck('dismantling_status');
+        if ($statuses->isNotEmpty()) {
+            $segment->update(['dismantling_status' => $this->cableDismantlingStatus($statuses)]);
+        }
+
+        return $segment;
+    }
+
     public function refresh(CableLine $line): CableLine
     {
         /** @var Collection<int, CableSegment> $segments */
@@ -46,6 +62,7 @@ final class CableLineAggregator
                 'has_geometry' => false,
                 'is_complex' => false,
                 'measured_length_m' => null,
+                'physical_length_m' => null,
             ];
         }
 
@@ -60,6 +77,7 @@ final class CableLineAggregator
             'has_geometry' => $segments->contains(fn (CableSegment $s) => $s->hasGeometry()),
             'is_complex' => $segments->contains(fn (CableSegment $s) => $s->isComplex()),
             'measured_length_m' => $measured->isEmpty() ? null : Decimal::sum($measured),
+            'physical_length_m' => $this->lengths->totals($segments)['physical_m'],
         ];
     }
 
@@ -97,6 +115,25 @@ final class CableLineAggregator
             $statuses->contains(SegmentInspectionStatus::RequiresReinspection) => SegmentInspectionStatus::RequiresReinspection,
             $statuses->contains(SegmentInspectionStatus::Scheduled) => SegmentInspectionStatus::Scheduled,
             default => SegmentInspectionStatus::NotInspected,
+        };
+    }
+
+    /** @param Collection<int, DismantlingStatus> $statuses statuses of one segment's cables */
+    private function cableDismantlingStatus(Collection $statuses): DismantlingStatus
+    {
+        $unique = $statuses->unique(fn (DismantlingStatus $s) => $s->value);
+        if ($unique->count() === 1) {
+            return $unique->first();
+        }
+
+        $finished = [DismantlingStatus::Completed, DismantlingStatus::PartiallyCompleted, DismantlingStatus::LeftInPlace];
+
+        return match (true) {
+            $unique->contains(DismantlingStatus::InProgress) => DismantlingStatus::InProgress,
+            $unique->contains(DismantlingStatus::Suspended) => DismantlingStatus::Suspended,
+            $unique->contains(fn ($s) => in_array($s, $finished, true)) => DismantlingStatus::PartiallyCompleted,
+            // Cables still being planned: the one furthest in the procedure describes the segment
+            default => $unique->sortByDesc(fn (DismantlingStatus $s) => $s->progress())->first(),
         };
     }
 

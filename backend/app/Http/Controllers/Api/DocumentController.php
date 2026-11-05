@@ -36,6 +36,7 @@ class DocumentController extends Controller
         $query = Document::query()->visibleTo($user)
             ->with(['uploader:id,name', 'voider:id,name'])
             ->when(! $user->can('cable_lines.view_financial'), fn ($q) => $q->where('type', '!=', DocumentType::WriteOff->value))
+            ->when(! $user->can('expenses.view'), fn ($q) => $q->where('documentable_type', '!=', 'dismantling_expense'))
             ->when(! ($filters['include_voided'] ?? false), fn ($q) => $q->whereNull('voided_at'))
             ->when($filters['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
             ->when($filters['documentable_type'] ?? null, fn ($q, $t) => $q->where('documentable_type', $t))

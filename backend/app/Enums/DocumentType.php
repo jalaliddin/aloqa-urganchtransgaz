@@ -26,6 +26,13 @@ enum DocumentType: string
     case AuthorityAppeal = 'authority_appeal';
     case AuthorityResponse = 'authority_response';
     case OfficialDecision = 'official_decision';
+    // Supporting documents of dismantling expenses
+    case Timesheet = 'timesheet';
+    case Waybill = 'waybill';
+    case FuelReceipt = 'fuel_receipt';
+    case ServiceAct = 'service_act';
+    case Contract = 'contract';
+    case PaymentDocument = 'payment_document';
     case Photo = 'photo';
     case Video = 'video';
     case Other = 'other';
@@ -39,5 +46,15 @@ enum DocumentType: string
     public static function incidentBasis(): array
     {
         return [self::IncidentAct, self::ComparisonAct, self::AuthorityResponse, self::OfficialDecision];
+    }
+
+    /**
+     * Documents that support an expense line (timesheet, waybill, receipt / invoice, service act, contract, payment).
+     *
+     * @return list<self>
+     */
+    public static function expenseBasis(): array
+    {
+        return [self::Timesheet, self::Waybill, self::FuelReceipt, self::ServiceAct, self::Contract, self::PaymentDocument];
     }
 }

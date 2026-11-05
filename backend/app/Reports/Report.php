@@ -24,7 +24,8 @@ abstract class Report
 
     /**
      * Column definitions. Types: text, number, length (metres), money, percent, date, bool, enum:<enum_key>,
-     * mass (kg) and kg_per_m — for both, null is shown as "noma'lum", never as 0.
+     * mass (kg), kg_per_m and quantity (with a "unit" key) — for those, null is shown as "noma'lum", never as 0;
+     * money_per_m — null is shown as "hisoblab bo'lmaydi" (no length to divide by).
      *
      * @return list<array{key: string, label: string, type: string}>
      */
@@ -93,6 +94,16 @@ abstract class Report
         return null;
     }
 
+    /**
+     * Additional filters this report understands (dismantling_order_id, cable_type_id, cable_segment_id, category_id).
+     *
+     * @return list<string>
+     */
+    public function extraFilters(): array
+    {
+        return [];
+    }
+
     /** @return array<string, mixed> */
     public function describe(User $user): array
     {
@@ -102,6 +113,7 @@ abstract class Report
             'columns' => $this->columns($user),
             'status_filter' => $this->statusFilter(),
             'date_label' => $this->dateLabel(),
+            'extra_filters' => $this->extraFilters(),
         ];
     }
 
@@ -109,14 +121,18 @@ abstract class Report
     public function exportValue(mixed $value, string $type): mixed
     {
         if ($value === null) {
-            return in_array($type, ['mass', 'kg_per_m'], true) ? "noma'lum" : '';
+            return match (true) {
+                in_array($type, ['mass', 'kg_per_m', 'quantity'], true) => "noma'lum",
+                $type === 'money_per_m' => "hisoblab bo'lmaydi",
+                default => '',
+            };
         }
 
         return match (true) {
             $type === 'mass' && $value === null => "noma'lum",
             str_starts_with($type, 'enum:') => $this->enumLabel(substr($type, 5), $value),
             $type === 'bool' => $value ? 'Ha' : "Yo'q",
-            in_array($type, ['length', 'money', 'number', 'percent', 'mass', 'kg_per_m'], true) => is_numeric($value) ? (float) $value : $value,
+            in_array($type, ['length', 'money', 'money_per_m', 'number', 'percent', 'mass', 'kg_per_m', 'quantity'], true) => is_numeric($value) ? (float) $value : $value,
             default => $value instanceof BackedEnum ? $value->value : $value,
         };
     }

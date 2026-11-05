@@ -22,6 +22,10 @@ class DocumentPolicy
             return false;
         }
 
+        if (DocumentService::requiresExpenseAccess($document->documentable_type) && ! $user->can('expenses.view')) {
+            return false;
+        }
+
         return ! DocumentService::requiresFinancialAccess($document->type) || $user->can('cable_lines.view_financial');
     }
 

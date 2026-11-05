@@ -22,6 +22,7 @@ import { ApiErrorAlert, ErrorState, PageSkeleton } from '@/components/common/Sta
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { formatDate, formatDateTime, formatLength, formatPercent, formatSignedLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
+import { ExpensesPanel } from './ExpensesPanel'
 import { MetalBalanceCard } from './MetalBalanceCard'
 
 /** Main path shown in the stepper; side states (suspended, leave in place, cancelled) are shown as badges. */
@@ -50,6 +51,8 @@ export default function DismantlingDetailPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: key })
     void queryClient.invalidateQueries({ queryKey: ['dismantling-orders'] })
+    // Proportional expense shares follow newly recorded cable metres
+    void queryClient.invalidateQueries({ queryKey: ['order-expenses', Number(id)] })
     void queryClient.invalidateQueries({ queryKey: ['cable-line'] })
   }
 
@@ -142,6 +145,8 @@ export default function DismantlingDetailPage() {
       )}
 
       <MetalBalanceCard order={order} onChanged={refresh} />
+      {/* Amounts only for users allowed to see expenses */}
+      {can('expenses.view') && <ExpensesPanel order={order} />}
 
       <Grid gap="md">
         <Grid.Col span={{ base: 12, lg: 7 }}>
@@ -156,8 +161,8 @@ export default function DismantlingDetailPage() {
                 <Field label="Yaratgan" value={order.created_by} />
               </SimpleGrid>
               <SimpleGrid cols={3} mt="md">
-                <Stat label="Rejalashtirilgan" value={formatLength(order.planned_length_m)} />
-                <Stat label="Amalda chiqarilgan" value={formatLength(order.actual_length_m)} />
+                <Stat label="Rejalashtirilgan kabel" value={formatLength(order.planned_length_m)} />
+                <Stat label="Amalda chiqarilgan kabel" value={formatLength(order.actual_length_m)} />
                 <Stat label="Farq / bajarilish" value={`${formatSignedLength(order.difference_m)}, ${formatPercent(order.percent)}`} />
               </SimpleGrid>
               {order.notes && (
@@ -176,7 +181,8 @@ export default function DismantlingDetailPage() {
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th>Uchastka</Table.Th>
-                      <Table.Th ta="right">Reja</Table.Th>
+                      <Table.Th ta="right">Reja, kabel-m</Table.Th>
+                      <Table.Th>Kabellar</Table.Th>
                       <Table.Th>Tekshiruv</Table.Th>
                       <Table.Th>Xavf</Table.Th>
                     </Table.Tr>
@@ -193,6 +199,29 @@ export default function DismantlingDetailPage() {
                           )}
                         </Table.Td>
                         <Table.Td ta="right">{formatLength(s.planned_length_m)}</Table.Td>
+                        <Table.Td>
+                          {/* A trench with several cables: what was taken out of each one */}
+                          {s.parallel_cable_count > 1 ? (
+                            <Stack gap={2}>
+                              <Text size="xs" c="dimmed">
+                                {s.cables.length} / {s.parallel_cable_count} kabel topshiriqda
+                              </Text>
+                              {s.cables.map((c) => (
+                                <Group key={c.id} gap={6} wrap="nowrap">
+                                  <Text size="xs">{c.name}:</Text>
+                                  <Text size="xs" fw={500}>
+                                    {formatLength(c.extracted_length_m)}
+                                  </Text>
+                                  <StatusBadge enumKey="dismantling_status" value={c.dismantling_status} size="xs" />
+                                </Group>
+                              ))}
+                            </Stack>
+                          ) : (
+                            <Text size="xs" c="dimmed">
+                              1 kabel
+                            </Text>
+                          )}
+                        </Table.Td>
                         <Table.Td>
                           <StatusBadge enumKey="segment_inspection_status" value={s.inspection_status} size="sm" />
                         </Table.Td>
@@ -232,6 +261,7 @@ export default function DismantlingDetailPage() {
                       {formatDateTime(e.occurred_at)}
                       {e.user ? `, ${e.user}` : ''}
                       {e.segment_code ? `, ${e.segment_code}` : ''}
+                      {e.cable_name ? ` (${e.cable_name})` : ''}
                     </Text>
                   </Timeline.Item>
                 ))}
@@ -535,17 +565,21 @@ function ApprovalModal({ order, onClose, onDone }: { order: DismantlingOrder; on
 
 function EventModal({ order, onClose, onDone }: { order: DismantlingOrder; onClose: () => void; onDone: () => void }) {
   const types = useEnum('dismantling_event_type')
+  const cablesOf = (segmentId: string | null) => order.segments?.find((s) => String(s.id) === segmentId)?.cables ?? []
   const progressAllowed = ['in_progress', 'partially_completed'].includes(order.status)
   const form = useForm({
     initialValues: {
       type: progressAllowed ? 'progress' : 'note',
       occurred_at: dayjs().format('YYYY-MM-DD HH:mm:ss'),
-      cable_segment_id: null as string | null,
+      cable_segment_id: (order.segments?.length === 1 ? String(order.segments[0].id) : null) as string | null,
+      parallel_cable_instance_id: null as string | null,
       extracted_length_m: '' as number | '',
       description: '',
     },
     validate: {
       extracted_length_m: (v, values) => (values.type === 'progress' && (v === '' || v <= 0) ? 'Chiqarilgan uzunlikni kiriting' : null),
+      parallel_cable_instance_id: (v, values) =>
+        values.type === 'progress' && !v && cablesOf(values.cable_segment_id).length > 1 ? 'Qaysi kabeldan chiqarilganini tanlang' : null,
       description: (v, values) => (values.type !== 'progress' && v.trim().length < 3 ? 'Tavsifni kiriting' : null),
     },
   })
@@ -556,6 +590,7 @@ function EventModal({ order, onClose, onDone }: { order: DismantlingOrder; onClo
         type: values.type,
         occurred_at: values.occurred_at,
         cable_segment_id: values.cable_segment_id ? Number(values.cable_segment_id) : null,
+        parallel_cable_instance_id: values.parallel_cable_instance_id ? Number(values.parallel_cable_instance_id) : null,
         extracted_length_m: values.type === 'progress' ? values.extracted_length_m : null,
         description: values.description || null,
       }),
@@ -582,9 +617,23 @@ function EventModal({ order, onClose, onDone }: { order: DismantlingOrder; onClo
             clearable
             data={(order.segments ?? []).map((s) => ({ value: String(s.id), label: s.code }))}
             {...form.getInputProps('cable_segment_id')}
+            onChange={(v) => {
+              form.setFieldValue('cable_segment_id', v)
+              const cables = cablesOf(v)
+              form.setFieldValue('parallel_cable_instance_id', cables.length === 1 ? String(cables[0].id) : null)
+            }}
           />
+          {cablesOf(form.values.cable_segment_id).length > 1 && (
+            <Select
+              label="Kabel"
+              description="Uchastkada bir nechta kabel: chiqarilgan uzunlik shu kabelga yoziladi"
+              required={form.values.type === 'progress'}
+              data={cablesOf(form.values.cable_segment_id).map((c) => ({ value: String(c.id), label: `${c.name} (chiqarilgan: ${formatLength(c.extracted_length_m)})` }))}
+              {...form.getInputProps('parallel_cable_instance_id')}
+            />
+          )}
           {form.values.type === 'progress' && (
-            <NumberInput label="Chiqarilgan uzunlik, m" required min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('extracted_length_m')} />
+            <NumberInput label="Chiqarilgan kabel uzunligi, m" required min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('extracted_length_m')} />
           )}
           <Textarea
             label={form.values.type === 'progress' ? 'Izoh' : 'Tavsif'}

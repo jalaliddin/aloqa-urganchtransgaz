@@ -43,8 +43,12 @@ class ReportAndDashboardTest extends FeatureTestCase
         $this->assertEqualsCanonicalizing([
             'by_organization', 'by_cable_type', 'registry', 'inventory_results', 'dismantling_plan_fact', 'materials',
             'metal_content', 'metal_balance', 'incomplete_documents', 'hazardous_segments', 'left_in_place',
-            'incidents', 'incident_metals',
+            'incidents', 'incident_metals', 'dismantling_costs',
         ], $keys);
+        // Without expenses.view the cost report is not offered
+        $this->login($this->user('at_service', $own));
+        $this->assertNotContains('dismantling_costs', array_column($this->getJson('/api/reports')->json('data'), 'key'));
+        $this->login($this->user('mgqb_manager', $own));
 
         $rows = $this->getJson('/api/reports/registry')->assertOk()->json('data');
         $this->assertSame(['Ichki liniya'], array_column($rows, 'name'));
@@ -163,5 +167,19 @@ class ReportAndDashboardTest extends FeatureTestCase
             ->assertStatus(422)->assertJsonValidationErrors('satellite_url');
         $this->putJson('/api/settings/map', [...$base, 'satellite_url' => 'https://gis.example.uz/orto/{z}/{x}/{y}.jpg'])
             ->assertStatus(422)->assertJsonValidationErrors('satellite_attribution');
+    }
+
+    public function test_tile_depth_settings_keep_the_map_from_requesting_missing_levels(): void
+    {
+        $this->login($this->user('super_admin'));
+        // Deepest levels the tile servers really serve (OSM z19, Esri imagery in Khorezm z17); deeper zoom is upscaled
+        $this->getJson('/api/meta')->assertOk()
+            ->assertJsonPath('data.map.max_native_zoom', config('aloqa.map.max_native_zoom'))
+            ->assertJsonPath('data.map.satellite_max_native_zoom', config('aloqa.map.satellite_max_native_zoom'));
+
+        $base = ['tile_url' => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', 'attribution' => 'OSM', 'max_zoom' => 20, 'default_center' => [41.5, 60.6], 'default_zoom' => 8];
+        $this->putJson('/api/settings/map', [...$base, 'max_native_zoom' => 18])->assertOk()->assertJsonPath('data.map.max_native_zoom', 18);
+        $this->getJson('/api/meta')->assertJsonPath('data.map.max_native_zoom', 18)->assertJsonPath('data.map.max_zoom', 20);
+        $this->putJson('/api/settings/map', [...$base, 'max_native_zoom' => 30])->assertStatus(422)->assertJsonValidationErrors('max_native_zoom');
     }
 }

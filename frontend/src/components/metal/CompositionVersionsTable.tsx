@@ -7,19 +7,19 @@ import { notifyError, notifySuccess } from '@/components/common/notify'
 import { ReasonModal } from '@/components/common/ReasonModal'
 import { EmptyState } from '@/components/common/States'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { formatDateTime } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
-import { KgPerMetreValue } from './MetalValue'
+import { PerMetreValue } from './MetalValue'
 
-const SCOPE_LABEL = { cable_type: 'Kabel turi', cable_line: 'Liniya', cable_segment: 'Uchastka' } as const
+const SCOPE_LABEL = { cable_type: 'Kabel turi', cable_line: 'Liniya', cable_segment: 'Uchastka', parallel_cable: 'Parallel kabel' } as const
 
-/** Every version of kg/m values (never deleted), with approve / reject for authorised users. */
+/** Every version of per-metre values (never deleted), with approve / reject for authorised users. Materials not listed are inherited. */
 export function CompositionVersionsTable({ versions, onChanged, showScope = true }: { versions: MetalComposition[]; onChanged: () => void; showScope?: boolean }) {
   const sources = useEnum('composition_source_type')
   const [rejecting, setRejecting] = useState<MetalComposition | null>(null)
 
   if (versions.length === 0) {
-    return <EmptyState title="Qiymat kiritilmagan" description="Kabel turi yoki uchastka uchun kg/m qiymati kiritilmaguncha nazariy massa noma'lum." />
+    return <EmptyState title="Qiymat kiritilmagan" description="Kabel turi, liniya, uchastka yoki kabel uchun 1 metrdagi miqdor kiritilmaguncha nazariy miqdor noma'lum." />
   }
 
   const approve = (version: MetalComposition) =>
@@ -46,14 +46,12 @@ export function CompositionVersionsTable({ versions, onChanged, showScope = true
 
   return (
     <>
-      <Table.ScrollContainer minWidth={980}>
+      <Table.ScrollContainer minWidth={900}>
         <Table fz="sm">
           <Table.Thead>
             <Table.Tr>
               {showScope && <Table.Th>Daraja</Table.Th>}
-              <Table.Th>Alyuminiy</Table.Th>
-              <Table.Th>Qo'rg'oshin</Table.Th>
-              <Table.Th>Mis</Table.Th>
+              <Table.Th>Tarkib (1 metrga)</Table.Th>
               <Table.Th>Manba</Table.Th>
               <Table.Th>Kiritgan / qaror</Table.Th>
               <Table.Th>Holat</Table.Th>
@@ -71,13 +69,21 @@ export function CompositionVersionsTable({ versions, onChanged, showScope = true
                   </Table.Td>
                 )}
                 <Table.Td>
-                  <KgPerMetreValue value={v.aluminium_kg_per_m} />
-                </Table.Td>
-                <Table.Td>
-                  <KgPerMetreValue value={v.lead_kg_per_m} />
-                </Table.Td>
-                <Table.Td>
-                  <KgPerMetreValue value={v.copper_kg_per_m} />
+                  <Stack gap={2}>
+                    {v.items.map((item) => (
+                      <Group key={item.material_type_id} gap={6} wrap="nowrap">
+                        <Text size="sm" c="dimmed" miw={96}>
+                          {item.name}
+                        </Text>
+                        <PerMetreValue value={item.quantity_per_m} unit={item.unit} />
+                      </Group>
+                    ))}
+                    {v.effective_from && (
+                      <Text size="xs" c="dimmed">
+                        {formatDate(v.effective_from)} dan amalda
+                      </Text>
+                    )}
+                  </Stack>
                 </Table.Td>
                 <Table.Td maw={260}>
                   <Text size="sm">{v.source_reference}</Text>

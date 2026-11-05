@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Models\CableMetalComposition;
 use App\Models\CableType;
+use App\Models\ParallelCableInstance;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
@@ -23,7 +24,8 @@ class CableMetalCompositionPolicy
             return false;
         }
 
-        return $scope instanceof CableType || $user->can('update', $scope);
+        // A parallel cable is edited through its segment
+        return $scope instanceof CableType || $user->can('update', $scope instanceof ParallelCableInstance ? $scope->segment : $scope);
     }
 
     public function decide(User $user, CableMetalComposition $composition): bool

@@ -5,12 +5,17 @@ import '@geoman-io/leaflet-geoman-free'
 import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
 import 'leaflet/dist/leaflet.css'
-import { Box, Loader, Paper } from '@mantine/core'
+import { Alert, Box, Button, Loader, Paper, Stack, Text } from '@mantine/core'
+import { useNetwork } from '@mantine/hooks'
+import { IconAlertTriangle, IconWifiOff } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LayerGroup, LayersControl, MapContainer, TileLayer, useMap, useMapEvents, WMSTileLayer } from 'react-leaflet'
 import type { Geometry, IncidentFeature, IncidentFeatureProperties, MapFeature, MapFeatureProperties } from '@/api/types'
+import { formatLength } from '@/lib/format'
 import { useEnum, useMeta } from '@/lib/meta'
-import { availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer, type BaseLayerDef, type BaseLayerKey } from './baseLayers'
+import {
+  arcgisTilemapBase, availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer, tileAt, tilemapUrl, type BaseLayerDef, type BaseLayerKey,
+} from './baseLayers'
 import { INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
 import { useFeatureColor, type ColorMode } from './mapColors'
 
@@ -41,6 +46,11 @@ interface CableMapProps {
   children?: ReactNode
   height?: number | string
   ariaLabel?: string
+  /** The cable data request failed: shown on the map, which itself stays usable */
+  dataError?: unknown
+  onRetryData?: () => void
+  /** Shown when the loaded view holds no routes (e.g. "no cable routes in this area") */
+  emptyHint?: string | null
   /** Stolen / missing parts, drawn as their own layer above the routes */
   incidents?: IncidentFeature[]
   selectedIncidentId?: number | null
@@ -88,6 +98,66 @@ function ViewWatcher({ onViewChange }: { onViewChange?: (bbox: string) => void }
     return () => window.clearTimeout(timer.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  return null
+}
+
+/**
+ * Deepest imagery level that actually exists around the viewed point, from the ArcGIS tilemap. Zooming beyond
+ * it upscales those tiles instead of requesting empty ones ("Map data not yet available"). Rechecked only when
+ * the view moves to another area; on any failure the configured level stays in force.
+ */
+function ImageryCoverage({ tilemapBase, from, to, onLevel }: { tilemapBase: string; from: number; to: number; onLevel: (level: number) => void }) {
+  const map = useMap()
+  const cache = useRef(new Map<string, boolean>())
+  const area = useRef<string | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const onLevelRef = useLatest(onLevel)
+
+  const check = async (signal: AbortSignal) => {
+    const { lat, lng } = map.getCenter()
+    const region = tileAt(lat, lng, 12)
+    const key = `${region.x}/${region.y}`
+    if (area.current === key) return
+    area.current = key
+
+    for (let level = to; level >= from; level--) {
+      const url = tilemapUrl(tilemapBase, lat, lng, level)
+      let covered = cache.current.get(url)
+      if (covered === undefined) {
+        try {
+          const response = await fetch(url, { signal })
+          const body = (await response.json()) as { data?: number[] }
+          covered = Array.isArray(body.data) && body.data.length > 0 && body.data.every((v) => v === 1)
+          cache.current.set(url, covered)
+        } catch {
+          area.current = null // network or service problem: keep the configured level, try again on the next move
+          return
+        }
+      }
+      if (covered) {
+        onLevelRef.current(level)
+        return
+      }
+    }
+    onLevelRef.current(from)
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const schedule = () => {
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => void check(controller.signal), 300)
+    }
+    schedule()
+    map.on('moveend', schedule)
+    return () => {
+      map.off('moveend', schedule)
+      window.clearTimeout(timer.current)
+      controller.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, tilemapBase, from, to])
 
   return null
 }
@@ -156,7 +226,10 @@ function FeatureLayer({
         lineCap: 'round',
       })
       line.bindTooltip(
-        `<strong>${escapeHtml(p.segment_code)}</strong><br/>${escapeHtml(p.line_name)}${p.is_demo ? '<br/><em>DEMO geometriya</em>' : ''}`,
+        // The route is drawn once; several cables in the trench are stated, not drawn as extra lines
+        `<strong>${escapeHtml(p.segment_code)}</strong><br/>${escapeHtml(p.line_name)}${
+          p.parallel_cable_count > 1 ? `<br/>${p.parallel_cable_count} ta parallel kabel, ${escapeHtml(formatLength(p.physical_length_m))} kabel` : ''
+        }${p.is_demo ? '<br/><em>DEMO geometriya</em>' : ''}`,
         { sticky: true, direction: 'top' },
       )
       line.on('click', () => onSelectRef.current?.(p))
@@ -395,10 +468,17 @@ function escapeHtml(value: string): string {
 export function CableMap({
   features, colorBy, selectedLineId, selectedSegmentId, onSelect, onViewChange, fitKey, editing, loading,
   showPegs = true, children, height = '100%', ariaLabel = 'Kabel trassalari xaritasi', incidents, selectedIncidentId, onSelectIncident,
+  dataError, onRetryData, emptyHint,
 }: CableMapProps) {
   const { data: meta } = useMeta()
   // The user's last choice (remembered across pages); resolved against what the settings currently offer
   const [preferredBase, setPreferredBase] = useState(readBaseLayer)
+  // Deepest imagery level found for the viewed area (null until known: the configured level applies)
+  const [imageryLevel, setImageryLevel] = useState<number | null>(null)
+  // Base tiles failing in a row since the last one that loaded
+  const [tileFailures, setTileFailures] = useState(0)
+  const { online } = useNetwork()
+  const tileEvents = useMemo(() => ({ tileerror: () => setTileFailures((n) => n + 1), tileload: () => setTileFailures(0) }), [])
 
   if (!meta) {
     return (
@@ -411,18 +491,32 @@ export function CableMap({
   const settings = meta.map
   const baseLayers = availableBaseLayers(settings)
   const base = resolveBaseLayer(preferredBase, baseLayers)
+  const schemeNative = Math.min(settings.max_native_zoom, settings.max_zoom)
+  const tilemapBase = settings.satellite_url ? arcgisTilemapBase(settings.satellite_url) : null
+  const imageryNative = Math.min(imageryLevel ?? settings.satellite_max_native_zoom, settings.max_zoom)
+  // Remounted when the native level changes: Leaflet reads maxNativeZoom only when a layer is added
   const imagery = settings.satellite_url ? (
     <TileLayer
+      key={`imagery-${imageryNative}`}
       url={settings.satellite_url}
       attribution={settings.satellite_attribution ?? ''}
       maxZoom={settings.max_zoom}
-      maxNativeZoom={Math.min(settings.satellite_max_native_zoom, settings.max_zoom)}
+      maxNativeZoom={imageryNative}
+      eventHandlers={tileEvents}
     />
   ) : null
   const chooseBase = (key: BaseLayerKey) => {
     setPreferredBase(key)
     rememberBaseLayer(key)
+    setTileFailures(0)
   }
+  const tileHost = (() => {
+    try {
+      return new URL((base.imagery ? settings.satellite_url : settings.tile_url) ?? '').host
+    } catch {
+      return null
+    }
+  })()
 
   return (
     // isolation keeps Leaflet's internal z-indexes (400–1000) from covering the header, drawers and modals
@@ -437,7 +531,7 @@ export function CableMap({
       >
         <LayersControl position="topright">
           <LayersControl.BaseLayer checked={base.key === 'scheme'} name="Xarita">
-            <TileLayer url={settings.tile_url} attribution={settings.attribution} maxZoom={settings.max_zoom} />
+            <TileLayer url={settings.tile_url} attribution={settings.attribution} maxZoom={settings.max_zoom} maxNativeZoom={schemeNative} eventHandlers={tileEvents} />
           </LayersControl.BaseLayer>
           {baseLayers.some((l) => l.key === 'satellite') && (
             <LayersControl.BaseLayer checked={base.key === 'satellite'} name="Sun'iy yo'ldosh">
@@ -448,11 +542,7 @@ export function CableMap({
             <LayersControl.BaseLayer checked={base.key === 'hybrid'} name="Gibrid">
               <LayerGroup>
                 {imagery}
-                <TileLayer
-                  url={settings.satellite_labels_url!}
-                  maxZoom={settings.max_zoom}
-                  maxNativeZoom={Math.min(settings.satellite_max_native_zoom, settings.max_zoom)}
-                />
+                <TileLayer key={`labels-${imageryNative}`} url={settings.satellite_labels_url!} maxZoom={settings.max_zoom} maxNativeZoom={imageryNative} />
               </LayerGroup>
             </LayersControl.BaseLayer>
           )}
@@ -467,6 +557,9 @@ export function CableMap({
           ))}
         </LayersControl>
         <BaseLayerWatcher layers={baseLayers} onChange={chooseBase} />
+        {base.imagery && tilemapBase && (
+          <ImageryCoverage tilemapBase={tilemapBase} from={Math.max(1, settings.satellite_max_native_zoom - 4)} to={settings.max_zoom} onLevel={setImageryLevel} />
+        )}
         <ViewWatcher onViewChange={onViewChange} />
         <FeatureLayer
           features={features}
@@ -489,6 +582,41 @@ export function CableMap({
           <Loader size="xs" />
         </Paper>
       )}
+      {/* Each cause gets its own message; already loaded routes stay on the map */}
+      <Stack pos="absolute" bottom={36} left="50%" w="min(460px, calc(100% - 20px))" gap={6} style={{ zIndex: 600, transform: 'translateX(-50%)' }} aria-live="polite">
+        {!online ? (
+          <Alert color="orange" variant="filled" icon={<IconWifiOff size={16} />} p="xs">
+            <Text size="sm">Internet aloqasi yo'q: fon xarita yuklanmaydi. Oldin yuklangan trassalar ko'rinib turibdi.</Text>
+          </Alert>
+        ) : (
+          tileFailures >= 4 && (
+            <Alert color="orange" variant="filled" icon={<IconAlertTriangle size={16} />} p="xs">
+              <Text size="sm">
+                Fon xarita tile'lari yuklanmadi{tileHost ? ` (${tileHost})` : ''}. Boshqa asosiy qatlamni tanlang yoki keyinroq urinib ko'ring.
+              </Text>
+            </Alert>
+          )
+        )}
+        {dataError != null && online && (
+          <Alert color="red" icon={<IconAlertTriangle size={16} />} p="xs">
+            <Text size="sm">
+              Kabel trassalari yuklanmadi{dataError instanceof Error && dataError.message ? `: ${dataError.message}` : ''}. Fon xarita ishlayapti.
+            </Text>
+            {onRetryData && (
+              <Button size="compact-xs" variant="light" color="red" mt={6} onClick={onRetryData}>
+                Qayta urinish
+              </Button>
+            )}
+          </Alert>
+        )}
+        {emptyHint && dataError == null && (
+          <Paper px="sm" py={6} shadow="xs">
+            <Text size="sm" c="dimmed">
+              {emptyHint}
+            </Text>
+          </Paper>
+        )}
+      </Stack>
       {children}
     </Box>
   )

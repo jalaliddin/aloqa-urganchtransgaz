@@ -12,13 +12,15 @@ return [
         'tile_url' => env('MAP_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
         'attribution' => env('MAP_TILE_ATTRIBUTION', '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> mualliflari'),
         'max_zoom' => (int) env('MAP_MAX_ZOOM', 19),
+        // Deepest level the scheme tile server serves (OSM: 19); closer levels upscale these tiles
+        'max_native_zoom' => (int) env('MAP_MAX_NATIVE_ZOOM', 19),
         'default_center' => [(float) env('MAP_DEFAULT_LAT', 41.55), (float) env('MAP_DEFAULT_LNG', 60.63)],
         'default_zoom' => (int) env('MAP_DEFAULT_ZOOM', 8),
         // Satellite imagery as a second base layer; an empty URL hides it
         'satellite_url' => env('MAP_SATELLITE_URL', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}') ?: null,
         'satellite_attribution' => env('MAP_SATELLITE_ATTRIBUTION', 'Tasvirlar &copy; <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics'),
-        // Deepest zoom the imagery provider serves; closer zoom levels upscale these tiles
-        'satellite_max_native_zoom' => (int) env('MAP_SATELLITE_MAX_NATIVE_ZOOM', 18),
+        // Used when the imagery depth cannot be detected; Esri World Imagery ends at z17 in Khorezm
+        'satellite_max_native_zoom' => (int) env('MAP_SATELLITE_MAX_NATIVE_ZOOM', 17),
         // Place names and borders drawn over the imagery ("Gibrid"); an empty URL hides that variant
         'satellite_labels_url' => env('MAP_SATELLITE_LABELS_URL', 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}') ?: null,
     ],
@@ -44,6 +46,11 @@ return [
         'material_percent' => (float) env('MATERIAL_TOLERANCE_PERCENT', 1),
         // Default for non-ferrous metal mass comparisons; overridable in Settings
         'metal_percent' => (float) env('METAL_TOLERANCE_PERCENT', 3),
+    ],
+
+    // Dismantling expenses: one currency per installation, so totals and cost per metre never mix currencies
+    'expenses' => [
+        'currency' => env('EXPENSE_CURRENCY', 'UZS'),
     ],
 
     'documents' => [

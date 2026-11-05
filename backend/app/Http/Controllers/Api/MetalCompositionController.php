@@ -30,7 +30,7 @@ class MetalCompositionController extends Controller
         ]);
 
         $items = CableMetalComposition::query()
-            ->with(['scope', 'enteredBy:id,name', 'decidedBy:id,name', 'document:id,title'])
+            ->with(['scope', 'items.materialType:id,code,name', 'enteredBy:id,name', 'decidedBy:id,name', 'document:id,title'])
             ->when($filters['scope_type'] ?? null, fn ($q, $type) => $q->where('scope_type', $type)->where('scope_id', $filters['scope_id']))
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->latest('id')

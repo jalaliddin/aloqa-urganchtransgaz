@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\CableSegment;
+use App\Services\CableLengthService;
 use App\Services\CableLineAggregator;
 use Tests\TestCase;
 
@@ -11,7 +12,7 @@ class CableLineAggregatorTest extends TestCase
     /** @param array<int, array<string, mixed>> $segments */
     private function aggregate(array $segments): array
     {
-        return (new CableLineAggregator)->aggregate(collect($segments)->map(fn ($attributes) => new CableSegment($attributes)));
+        return (new CableLineAggregator(new CableLengthService))->aggregate(collect($segments)->map(fn ($attributes) => new CableSegment($attributes)));
     }
 
     public function test_worst_known_condition_and_highest_risk_win(): void

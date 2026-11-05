@@ -50,6 +50,8 @@ class CableLineResource extends JsonResource
             'end_point' => $this->end_point,
             'design_length_m' => $this->design_length_m,
             'measured_length_m' => $this->measured_length_m,
+            // Cable metres over all segments (route × parallel cables)
+            'physical_length_m' => $this->physical_length_m,
             $this->mergeWhen($financial, fn () => [
                 'inventory_number' => $this->inventory_number,
                 'initial_cost' => $this->initial_cost,

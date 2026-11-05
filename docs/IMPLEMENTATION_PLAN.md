@@ -39,3 +39,16 @@ qo'shimcha: `suspended` (sabab majburiy), `leave_in_place_pending → left_in_pl
 - Demo ma'lumotlar `DEMO`/`TEST` belgisi bilan, demo geometriya `geometry_source = demo` bo'lib xaritada alohida belgilanadi.
 - Ruscha tarjima uchun i18n tuzilma tayyor, hozir faqat o'zbek (lotin) matnlari.
 - Hujjat shablonlari (PDF) Blade fayllarda: `backend/resources/views/pdf/*` — kodni o'zgartirmasdan tahrirlanadi.
+
+## v3: parallel kabellar, dinamik materiallar, demontaj xarajatlari, xarita zoom
+
+| Mavzu | Qaror | Asos |
+|---|---|---|
+| Trassa va fizik uzunlik | Uchastka uzunligi (`measured ?? design`) — **trassa metri**. `cable_segments.parallel_cable_count` va har bir kabel uchun `parallel_cable_instances` (tartib raqami, kabel turi, tomirlar, texnik/foydalanish/demontaj holati). Fizik uzunlik = trassa × parallel kabel soni — faqat `CableLengthService` da hisoblanadi | xarita geometriyasi bitta trassa; metall, demontaj va tannarx fizik kabel-metr bilan |
+| Qisman demontaj | Demontaj topshirig'i aniq kabel nusxalarini oladi (`dismantling_order_cables`), bajarilgan ish kabel nusxasiga yoziladi; uchastka holati uning kabellaridan hisoblanadi | bitta kabel olinsa, ikkinchisi foydalanishda qoladi |
+| Material turlari | `material_types` ma'lumotnomasi (kod, nom, kategoriya, standart birlik, tarkibda hisoblanadimi, faol). Al/Pb/Cu — boshlang'ich yozuvlar; ombor kirimi ham shu ma'lumotnomaga bog'lanadi | yangi tur kodni o'zgartirmasdan qo'shiladi |
+| Tarkib versiyalari | `cable_metal_compositions` — versiya (manba, holat, tasdiq, amal qilish sanasi); `cable_material_compositions` — versiyadagi satrlar (material turi, 1 metrga miqdor, birlik). Har bir material uchun eng aniq daraja: kabel nusxasi → uchastka → liniya → kabel turi. Satr yo'q — yuqori darajadan meros; satr `NULL` — shu darajada noma'lum (meros olinmaydi); `0` — tekshirilgan nol | dinamik turlar uchun har bir materialni alohida ustun qilib bo'lmaydi |
+| Dalolatnoma va ombor | Dalolatnoma bo'yicha miqdorlar `dismantling_act_materials` da; ombor — material turi va standart birlik bo'yicha | uch ko'rsatkich har bir material uchun alohida |
+| Xarajatlar | `measurement_units`, `dismantling_expense_categories` (+ ruxsat etilgan birliklar), `dismantling_expenses` (draft → tekshiruvda → tasdiqlangan / bekor qilingan; tasdiqlangani o'zgarmaydi — tuzatish alohida yozuv), `dismantling_expense_allocations` (bevosita / kabel-metrga mutanosib / qo'lda ulush; yig'indi summaning 100 % i, yaxlitlash qoldig'i eng katta ulushga) | `jami = miqdor × narx` serverda; tannarx = tasdiqlangan xarajat / demontaj qilingan fizik kabel-metr, nol uzunlikda "hisoblab bo'lmaydi" |
+| Xarita zoom | "Map data not yet available" — Esri World Imagery'ning tasvir yo'q darajadagi zaglushka tile'i (HTTP 200). Xorazmda tasvir z17 gacha. Tasvir qatlami ArcGIS `tilemap` xizmati orqali ko'rinib turgan hudud uchun mavjud eng chuqur darajani aniqlaydi va undan yuqorida `maxNativeZoom` bilan kattalashtiradi; aniqlab bo'lmasa sozlamadagi qiymat (standart 17). Sxema qatlamiga ham `max_native_zoom` (OSM — 19) | mavjud bo'lmagan darajaga so'rov yuborilmaydi |
+| Xarita xatolari | Fon tile xatosi, internet yo'qligi, trassalar API xatosi va hududda trassa yo'qligi — alohida xabarlar; oldingi trassalar ekranda qoladi; eskirgan so'rovlar bekor qilinadi | umumiy xabar sababni yashirmasin |

@@ -11,6 +11,7 @@ use App\Models\CableSegment;
 use App\Models\CableType;
 use App\Models\DismantlingOrder;
 use App\Models\User;
+use App\Reports\Concerns\MaterialColumns;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -22,6 +23,8 @@ use Illuminate\Support\Collection;
  */
 final class CableTypeStatistics
 {
+    use MaterialColumns;
+
     /** Bucket for lines entered before the type became mandatory. */
     public const UNTYPED = 'none';
 
@@ -46,6 +49,7 @@ final class CableTypeStatistics
 
         $byType = [
             'design' => (clone $lines)->pluck('design_length_m', 'id'),
+            'physical' => (clone $lines)->pluck('physical_length_m', 'id'),
             'segments' => $perLine(CableSegment::query(), 'COUNT(*)'),
             'inventoried' => $perLine(
                 CableSegment::query()->where('inspection_status', SegmentInspectionStatus::Inspected->value),
@@ -80,6 +84,7 @@ final class CableTypeStatistics
             $type = $types[$key] ?? null;
             $sum = fn (string $measure) => Decimal::sum(($grouped[$measure][$key] ?? collect())->all());
             $total = $sum('design');
+            $physical = $sum('physical');
             $inventoried = $sum('inventoried');
             $planned = $sum('planned');
             $dismantled = $sum('dismantled');
@@ -95,6 +100,7 @@ final class CableTypeStatistics
                 'lines_count' => $typeOf->filter(fn ($k) => $k === $key)->count(),
                 'segments_count' => (int) ($grouped['segments'][$key] ?? collect())->sum(),
                 'total_length_m' => $total,
+                'physical_length_m' => $physical,
                 'share_percent' => Decimal::percent($total, $grandTotal),
                 'inventoried_length_m' => $inventoried,
                 'inventory_percent' => Decimal::percent($inventoried, $total),
@@ -105,13 +111,10 @@ final class CableTypeStatistics
 
             if ($withMetals) {
                 // A total with unknown parts is not shown as a figure (NULL = unknown, never 0)
-                $summary = $metals[$key] ?? null;
-                $metal = fn (string $m) => $summary === null ? '0.000' : ($summary['totals'][$m]['complete'] ? $summary['totals'][$m]['known_kg'] : null);
+                $totals = ($metals[$key] ?? null)['totals'] ?? null;
                 $row += [
-                    'aluminium_kg' => $metal('aluminium'),
-                    'lead_kg' => $metal('lead'),
-                    'copper_kg' => $metal('copper'),
-                    'metal_unknown_segments' => $summary === null ? 0 : collect($summary['totals'])->flatMap(fn ($t) => $t['unknown_segments'])->unique()->count(),
+                    ...$this->compositionValues($totals),
+                    'metal_unknown_segments' => $this->unknownSegmentsCount($totals),
                 ];
             }
 
@@ -132,7 +135,7 @@ final class CableTypeStatistics
     private function metals(Builder $lineIds): Collection
     {
         return CableSegment::query()->whereIn('cable_line_id', clone $lineIds)
-            ->with('cableLine:id,cable_type_id,organization_id')
+            ->with(['cables', 'cableLine:id,cable_type_id,organization_id'])
             ->get()
             ->groupBy(fn (CableSegment $s) => $s->cableLine?->cable_type_id === null ? self::UNTYPED : (string) $s->cableLine->cable_type_id)
             ->map(fn ($group) => $this->calculator->summarise($group));

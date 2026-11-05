@@ -15,7 +15,7 @@ class MetalMassCalculation extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = [
-        'subject_type', 'subject_id', 'composition_id', 'trigger', 'length_m', 'aluminium_kg', 'lead_kg', 'copper_kg',
+        'subject_type', 'subject_id', 'composition_id', 'trigger', 'length_m', 'materials',
         'is_complete', 'details', 'calculated_by',
     ];
 
@@ -24,9 +24,8 @@ class MetalMassCalculation extends Model
         return [
             'trigger' => MetalCalculationTrigger::class,
             'length_m' => 'decimal:2',
-            'aluminium_kg' => 'decimal:3',
-            'lead_kg' => 'decimal:3',
-            'copper_kg' => 'decimal:3',
+            // Per material code: {material_type_id, unit, quantity_per_m, theoretical, scope}
+            'materials' => 'array',
             'is_complete' => 'boolean',
             'details' => 'array',
             'created_at' => 'datetime',

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { testMeta } from '@/test/utils'
-import { availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer } from './baseLayers'
+import { arcgisTilemapBase, availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer, tileAt, tilemapUrl } from './baseLayers'
 
 const settings = testMeta.map
 
@@ -28,4 +28,18 @@ describe('base layers', () => {
     expect(resolveBaseLayer(null, availableBaseLayers(settings)).key).toBe('scheme')
     expect(resolveBaseLayer('unknown', availableBaseLayers(settings)).key).toBe('scheme')
   })
+
+  it('finds the coverage service of ArcGIS imagery and none for other providers', () => {
+    expect(arcgisTilemapBase('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}')).toBe(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tilemap',
+    )
+    expect(arcgisTilemapBase('https://tile.openstreetmap.org/{z}/{x}/{y}.png')).toBeNull()
+  })
+
+  it('asks the coverage of the tiles around the viewed point', () => {
+    // Urganch at z17 — the tile checked against Esri while diagnosing "Map data not yet available"
+    expect(tileAt(41.55, 60.63, 17)).toEqual({ x: 87610, y: 48875 })
+    expect(tilemapUrl('https://x/MapServer/tilemap', 41.55, 60.63, 17)).toBe('https://x/MapServer/tilemap/17/48874/87609/3/3?f=json')
+  })
 })
+

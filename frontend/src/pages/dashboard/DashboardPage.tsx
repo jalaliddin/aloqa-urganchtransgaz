@@ -6,18 +6,16 @@ import {
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { METALS, type DashboardData, type MetalKey } from '@/api/types'
-import { MassValue } from '@/components/metal/MetalValue'
+import type { DashboardData } from '@/api/types'
+import { QuantityValue } from '@/components/metal/MetalValue'
 import { Link } from 'react-router'
 import { useAuth } from '@/auth/AuthContext'
 import { KpiTile } from '@/components/common/KpiTile'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ErrorState, PageSkeleton } from '@/components/common/States'
 import { SERIES, SINGLE_SERIES } from '@/lib/chartPalette'
-import { formatKm, formatMonth, formatNumber, formatPercent, formatQuantity } from '@/lib/format'
+import { formatCableKm, formatKm, formatMonth, formatNumber, formatPercent, formatQuantity } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
-
-const METAL_LABEL: Record<MetalKey, string> = { aluminium: 'Alyuminiy', lead: "Qo'rg'oshin", copper: 'Mis' }
 
 const km = (metres: string) => Math.round((Number(metres) / 1000) * 100) / 100
 
@@ -65,7 +63,18 @@ export default function DashboardPage() {
 
       <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }} spacing="md" mb="md">
         <KpiTile label="Kabel liniyalari" value={formatNumber(k.lines_count)} hint={`${formatNumber(k.segments_count)} ta uchastka`} icon={<IconListDetails size={20} />} to="/registry" />
-        <KpiTile label="Reyestrdagi uzunlik" value={formatKm(k.total_length_m)} hint="Loyiha bo'yicha jami" icon={<IconRuler2 size={20} />} />
+        <KpiTile
+          label="Jami trassa uzunligi"
+          value={formatKm(k.route_length_m)}
+          hint={`Xaritadagi trassa (aniqlangan, bo'lmasa loyiha). Loyiha bo'yicha: ${formatKm(k.total_length_m)}`}
+          icon={<IconRuler2 size={20} />}
+        />
+        <KpiTile
+          label="Fizik kabel uzunligi"
+          value={formatCableKm(k.physical_length_m)}
+          hint="Trassa × parallel kabellar soni; demontaj, ombor va metall shu bo'yicha"
+          icon={<IconRuler2 size={20} />}
+        />
         <KpiTile
           label="Inventarizatsiya qilingan"
           value={formatKm(k.inventoried_length_m)}
@@ -133,48 +142,51 @@ export default function DashboardPage() {
       <Paper p="md" mb="md">
         <Group justify="space-between" align="flex-start" wrap="wrap" mb="xs">
           <div>
-            <Title order={3}>Rangli metall</Title>
+            <Title order={3}>Kabel tarkibidagi materiallar</Title>
             <Text size="sm" c="dimmed">
-              Uch ko'rsatkich alohida: reyestrdagi kabellar tarkibi (uzunlik × kg/m), demontaj dalolatnomalari va omborga qabul qilingan massa.
+              Uch ko'rsatkich alohida: reyestrdagi kabellar tarkibi (kabel-metr × 1 metrdagi miqdor), demontaj dalolatnomalari va omborga qabul
+              qilingan miqdor.
             </Text>
           </div>
           <Anchor component={Link} to="/reports?report=metal_balance" size="sm">
-            Metall balansi hisoboti
+            Materiallar balansi hisoboti
           </Anchor>
         </Group>
         <Table.ScrollContainer minWidth={560}>
           <Table fz="sm">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Metall</Table.Th>
+                <Table.Th>Material</Table.Th>
                 <Table.Th>Reyestrda (nazariy)</Table.Th>
                 <Table.Th>Dalolatnoma bo'yicha</Table.Th>
                 <Table.Th>Omborga qabul qilingan</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {METALS.map((m) => {
-                const row = data.metals[m]
-                return (
-                  <Table.Tr key={m}>
-                    <Table.Td fw={500}>{METAL_LABEL[m]}</Table.Td>
-                    <Table.Td>
-                      <MassValue kg={row.theoretical_complete ? row.theoretical_kg : null} incomplete={!row.theoretical_complete} knownPart={row.theoretical_kg} />
-                      {!row.theoretical_complete && (
-                        <Text size="xs" c="dimmed">
-                          {row.unknown_segments} ta uchastkada tarkib noma'lum
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <MassValue kg={row.act_kg} />
-                    </Table.Td>
-                    <Table.Td>
-                      <MassValue kg={row.warehouse_kg} />
-                    </Table.Td>
-                  </Table.Tr>
-                )
-              })}
+              {data.metals.map((row) => (
+                <Table.Tr key={row.code}>
+                  <Table.Td fw={500}>{row.name}</Table.Td>
+                  <Table.Td>
+                    <QuantityValue
+                      value={row.theoretical_complete ? row.theoretical : null}
+                      unit={row.unit}
+                      incomplete={!row.theoretical_complete}
+                      knownPart={row.theoretical}
+                    />
+                    {!row.theoretical_complete && (
+                      <Text size="xs" c="dimmed">
+                        {row.unknown_segments} ta uchastkada tarkib noma'lum
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    <QuantityValue value={row.act} unit={row.unit} />
+                  </Table.Td>
+                  <Table.Td>
+                    <QuantityValue value={row.warehouse} unit={row.unit} />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>

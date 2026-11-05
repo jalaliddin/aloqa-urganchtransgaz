@@ -1,10 +1,8 @@
 import { Table, Text } from '@mantine/core'
-import { METALS, type IncidentMetal, type MetalKey } from '@/api/types'
-import { KgPerMetreValue, MassValue } from '@/components/metal/MetalValue'
+import type { IncidentMetal } from '@/api/types'
+import { PerMetreValue, QuantityValue } from '@/components/metal/MetalValue'
 
-const METAL_LABEL: Record<MetalKey, string> = { aluminium: 'Alyuminiy', lead: "Qo'rg'oshin", copper: 'Mis' }
-
-/** Theoretical metal of a missing part: length × kg/m. Never added to dismantled or warehouse masses. */
+/** Theoretical materials of a missing part: length × quantity per metre. Never added to dismantled or warehouse figures. */
 export function IncidentMetalTable({ metal, compact }: { metal?: IncidentMetal; compact?: boolean }) {
   if (!metal) return null
 
@@ -13,29 +11,30 @@ export function IncidentMetalTable({ metal, compact }: { metal?: IncidentMetal; 
       <Table fz="sm" withRowBorders={!compact}>
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>Metall</Table.Th>
-            {!compact && <Table.Th>kg/m</Table.Th>}
-            <Table.Th>Hisobiy massa</Table.Th>
+            <Table.Th>Material</Table.Th>
+            {!compact && <Table.Th>1 metrga</Table.Th>}
+            <Table.Th>Hisobiy miqdor</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {METALS.map((m) => (
-            <Table.Tr key={m}>
-              <Table.Td>{METAL_LABEL[m]}</Table.Td>
+          {Object.values(metal.materials).map((m) => (
+            <Table.Tr key={m.code}>
+              <Table.Td>{m.name}</Table.Td>
               {!compact && (
                 <Table.Td>
-                  <KgPerMetreValue value={metal.metals[m].kg_per_m} />
+                  <PerMetreValue value={m.quantity_per_m} unit={m.unit} />
                 </Table.Td>
               )}
               <Table.Td>
-                <MassValue kg={metal.metals[m].theoretical_kg} />
+                <QuantityValue value={m.theoretical} unit={m.unit} />
               </Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
       </Table>
       <Text size="xs" c="dimmed" mt={4}>
-        Demontaj qilingan va omborga qabul qilingan miqdorlarga qo'shilmaydi.
+        Demontaj qilingan va omborga qabul qilingan miqdorlarga qo'shilmaydi. Parallel kabellar tarkibi har xil bo'lsa va qaysi kabel
+        ekanligi ko'rsatilmagan bo'lsa, miqdor noma'lum.
       </Text>
     </div>
   )

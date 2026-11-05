@@ -32,13 +32,14 @@ use Illuminate\Validation\ValidationException;
  */
 final class IncidentService
 {
-    private const EDITABLE = ['status', 'detected_on', 'start_point', 'end_point', 'length_m', 'description', 'responsible_user_id'];
+    private const EDITABLE = ['status', 'detected_on', 'start_point', 'end_point', 'length_m', 'description', 'responsible_user_id', 'parallel_cable_instance_id'];
 
     public function __construct(
         private readonly SequenceService $sequences,
         private readonly GeometryService $geometry,
         private readonly AlertService $alerts,
         private readonly AuditLogger $audit,
+        private readonly CableLengthService $lengths,
     ) {}
 
     /** @param array<string, mixed> $data validated data */
@@ -46,7 +47,8 @@ final class IncidentService
     {
         $segment = CableSegment::query()->with('cableLine')->findOrFail($data['cable_segment_id']);
         $this->guardStatus($data['status'], null, $segment->cableLine->organization_id);
-        $this->assertLengthFits($segment, (string) $data['length_m']);
+        $this->assertCable($segment, $data['parallel_cable_instance_id'] ?? null);
+        $this->assertLengthFits($segment, (string) $data['length_m'], $data['parallel_cable_instance_id'] ?? null);
         $geometry = $this->geometryAttributes($data, $segment);
 
         $incident = DB::transaction(fn (): CableIncident => CableIncident::query()->create([
@@ -81,7 +83,9 @@ final class IncidentService
         $segment = isset($data['cable_segment_id'])
             ? CableSegment::query()->with('cableLine')->findOrFail($data['cable_segment_id'])
             : $incident->segment;
-        $this->assertLengthFits($segment, (string) ($data['length_m'] ?? $incident->length_m), $incident->id);
+        $cableId = array_key_exists('parallel_cable_instance_id', $data) ? $data['parallel_cable_instance_id'] : $incident->parallel_cable_instance_id;
+        $this->assertCable($segment, $cableId);
+        $this->assertLengthFits($segment, (string) ($data['length_m'] ?? $incident->length_m), $cableId, $incident->id);
         $geometry = $this->geometryAttributes($data, $segment, $incident);
 
         DB::transaction(function () use ($incident, $data, $segment, $geometry, $user): void {
@@ -174,7 +178,8 @@ final class IncidentService
      */
     public function checkSegmentBalance(CableSegment $segment): void
     {
-        $book = $segment->bookLength();
+        // Cable metres: two parallel cables of 1 000 m route hold 2 000 m
+        $book = $this->lengths->physical($segment);
         if ($book === null) {
             return;
         }
@@ -227,16 +232,28 @@ final class IncidentService
         ]);
     }
 
-    /** The recorded length must fit into what is left of the segment after its other open records. */
-    private function assertLengthFits(CableSegment $segment, string $length, ?int $exceptId = null): void
+    /** A named cable must be one of the segment's parallel cables. */
+    private function assertCable(CableSegment $segment, mixed $cableId): void
     {
-        $book = $segment->bookLength();
+        if ($cableId !== null && ! $segment->cables()->whereKey($cableId)->exists()) {
+            throw ValidationException::withMessages(['parallel_cable_instance_id' => ['Kabel tanlangan uchastkaga tegishli emas.']]);
+        }
+    }
+
+    /**
+     * The recorded length must fit into what is left after the other open records: of the named cable
+     * (its route length), otherwise of the segment's cable metres.
+     */
+    private function assertLengthFits(CableSegment $segment, string $length, mixed $cableId = null, ?int $exceptId = null): void
+    {
+        $book = $cableId !== null ? $this->lengths->perCable($segment) : $this->lengths->physical($segment);
         if ($book === null) {
             return;
         }
 
         $others = (string) (CableIncident::query()->active()
             ->where('cable_segment_id', $segment->id)
+            ->when($cableId, fn ($q, $id) => $q->where(fn ($w) => $w->where('parallel_cable_instance_id', $id)->orWhereNull('parallel_cable_instance_id')))
             ->when($exceptId, fn ($q, $id) => $q->whereKeyNot($id))
             ->sum('length_m') ?: '0');
         $remaining = Decimal::diff($book, $others);

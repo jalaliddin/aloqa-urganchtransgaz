@@ -27,7 +27,8 @@ export default function DismantlingFormPage() {
   const form = useForm({
     initialValues: {
       cable_line_id: params.get('line') ?? '',
-      segments: {} as Record<number, { selected: boolean; planned_length_m: number | '' }>,
+      // Per segment: chosen cables (parallel cables can be removed one by one) and an optional planned length
+      segments: {} as Record<number, { selected: boolean; planned_length_m: number | ''; cable_ids: number[] }>,
       work_plan_number: '',
       order_number: '',
       order_date: null as string | null,
@@ -57,6 +58,9 @@ export default function DismantlingFormPage() {
   const available = segments.filter((s) => !['completed', 'left_in_place'].includes(s.dismantling_status))
   const selectedIds = available.filter((s) => form.values.segments[s.id]?.selected).map((s) => s.id)
   const notInspected = available.filter((s) => selectedIds.includes(s.id) && s.inspection_status !== 'inspected')
+  // Cables of a segment that can still be planned (not dismantled, not left in place)
+  const openCables = (s: (typeof segments)[number]) => (s.cables ?? []).filter((c) => !['completed', 'left_in_place'].includes(c.dismantling_status))
+  const route = (s: (typeof segments)[number]) => Number(s.measured_length_m ?? s.design_length_m ?? 0)
   const complex = available.filter((s) => selectedIds.includes(s.id) && s.is_complex)
 
   const create = useMutation({
@@ -66,7 +70,9 @@ export default function DismantlingFormPage() {
           cable_line_id: Number(values.cable_line_id),
           segments: selectedIds.map((id) => ({
             id,
+            // Empty = route × chosen cables, computed by the server
             planned_length_m: values.segments[id]?.planned_length_m === '' ? null : values.segments[id]?.planned_length_m,
+            cable_ids: values.segments[id]?.cable_ids?.length ? values.segments[id].cable_ids : undefined,
           })),
           work_plan_number: values.work_plan_number || null,
           order_number: values.order_number || null,
@@ -86,8 +92,18 @@ export default function DismantlingFormPage() {
     },
   })
 
-  const toggle = (id: number, selected: boolean, defaultLength: string | null) =>
-    form.setFieldValue(`segments.${id}`, { selected, planned_length_m: form.values.segments[id]?.planned_length_m ?? (defaultLength ? Number(defaultLength) : '') })
+  const toggle = (s: (typeof segments)[number], selected: boolean) =>
+    form.setFieldValue(`segments.${s.id}`, {
+      selected,
+      planned_length_m: form.values.segments[s.id]?.planned_length_m ?? '',
+      cable_ids: form.values.segments[s.id]?.cable_ids ?? openCables(s).map((c) => c.id),
+    })
+  const toggleCable = (s: (typeof segments)[number], cableId: number, on: boolean) => {
+    const current = form.values.segments[s.id]?.cable_ids ?? openCables(s).map((c) => c.id)
+    const next = on ? [...new Set([...current, cableId])] : current.filter((id) => id !== cableId)
+    form.setFieldValue(`segments.${s.id}.cable_ids`, next)
+    if (next.length === 0) form.setFieldValue(`segments.${s.id}.selected`, false)
+  }
 
   return (
     <>
@@ -127,25 +143,26 @@ export default function DismantlingFormPage() {
                     <Table.Th>Uchastka</Table.Th>
                     <Table.Th>Tekshiruv</Table.Th>
                     <Table.Th>Murakkablik</Table.Th>
-                    <Table.Th w={180}>Rejalashtirilgan, m</Table.Th>
+                    <Table.Th>Kabellar</Table.Th>
+                    <Table.Th w={180}>Rejalashtirilgan, kabel-m</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {available.map((s) => (
+                  {available.map((s) => {
+                    const state = form.values.segments[s.id]
+                    const open = openCables(s)
+                    const chosen = state?.cable_ids ?? open.map((c) => c.id)
+                    return (
                     <Table.Tr key={s.id}>
                       <Table.Td>
-                        <Checkbox
-                          aria-label={s.code}
-                          checked={!!form.values.segments[s.id]?.selected}
-                          onChange={(e) => toggle(s.id, e.currentTarget.checked, s.measured_length_m ?? s.design_length_m)}
-                        />
+                        <Checkbox aria-label={s.code} checked={!!state?.selected} onChange={(e) => toggle(s, e.currentTarget.checked)} />
                       </Table.Td>
                       <Table.Td>
                         <Text size="sm" fw={500}>
                           {s.code}
                         </Text>
                         <Text size="xs" c="dimmed">
-                          Hisobda: {formatLength(s.measured_length_m ?? s.design_length_m)}
+                          Trassa: {formatLength(s.measured_length_m ?? s.design_length_m)}
                         </Text>
                       </Table.Td>
                       <Table.Td>
@@ -155,17 +172,42 @@ export default function DismantlingFormPage() {
                         <Text size="xs">{s.complexity_flags.map((f) => flags.label(f)).join(', ') || '—'}</Text>
                       </Table.Td>
                       <Table.Td>
+                        {open.length > 1 ? (
+                          <Stack gap={4}>
+                            {open.map((c) => (
+                              <Checkbox
+                                key={c.id}
+                                size="xs"
+                                label={c.name}
+                                disabled={!state?.selected}
+                                checked={!!state?.selected && chosen.includes(c.id)}
+                                onChange={(e) => toggleCable(s, c.id, e.currentTarget.checked)}
+                              />
+                            ))}
+                            {(s.cables?.length ?? 0) > open.length && (
+                              <Text size="xs" c="dimmed">
+                                {(s.cables?.length ?? 0) - open.length} ta kabel demontaj qilingan
+                              </Text>
+                            )}
+                          </Stack>
+                        ) : (
+                          <Text size="sm">{s.parallel_cable_count}</Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td>
                         <NumberInput
                           size="xs"
                           aria-label={`${s.code} rejalashtirilgan uzunlik`}
                           min={0}
                           decimalScale={2}
-                          disabled={!form.values.segments[s.id]?.selected}
+                          disabled={!state?.selected}
+                          placeholder={formatLength(route(s) * (state?.selected ? chosen.length : open.length || 1))}
                           {...form.getInputProps(`segments.${s.id}.planned_length_m`)}
                         />
                       </Table.Td>
                     </Table.Tr>
-                  ))}
+                    )
+                  })}
                 </Table.Tbody>
               </Table>
               {available.length < segments.length && (

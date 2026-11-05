@@ -12,19 +12,20 @@ import { DocumentsPanel } from '@/components/common/DocumentsPanel'
 import { notifySuccess } from '@/components/common/notify'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ApiErrorAlert, EmptyState, PageSkeleton } from '@/components/common/States'
-import { CompositionFormModal, type CompositionScope } from '@/components/metal/CompositionFormModal'
+import { CompositionFormModal, type CompositionScope, type EffectiveValue } from '@/components/metal/CompositionFormModal'
 import { CompositionVersionsTable } from '@/components/metal/CompositionVersionsTable'
-import { KgPerMetreValue } from '@/components/metal/MetalValue'
+import { PerMetreValue } from '@/components/metal/MetalValue'
 import { formatDate, formatKm, formatPercent } from '@/lib/format'
-import { useEnum } from '@/lib/meta'
+import { useEnum, useMaterialTypes } from '@/lib/meta'
 
 export default function CableTypesPage() {
   const { can } = useAuth()
   const queryClient = useQueryClient()
   const sources = useEnum('composition_source_type')
+  const { composition: materials } = useMaterialTypes()
   const { data: types, isLoading } = useCableTypes()
   const [editing, setEditing] = useState<CableTypeItem | 'new' | null>(null)
-  const [composing, setComposing] = useState<{ scope: CompositionScope; current?: MetalComposition | null } | null>(null)
+  const [composing, setComposing] = useState<{ scope: CompositionScope; current?: Record<number, EffectiveValue> | null } | null>(null)
   const [historyFor, setHistoryFor] = useState<CableTypeItem | null>(null)
   const canManage = can('metal_composition.manage')
   const canApprove = can('metal_composition.approve')
@@ -81,15 +82,15 @@ export default function CableTypesPage() {
         {(types ?? []).length === 0 ? (
           <EmptyState title="Kabel turi kiritilmagan" description="Kabel markasini qo'shing va uning metall tarkibini kiriting." />
         ) : (
-          <Table.ScrollContainer minWidth={1100}>
+          <Table.ScrollContainer minWidth={760 + materials.length * 120}>
             <Table fz="sm" highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Kabel turi / markasi</Table.Th>
                   <Table.Th ta="right">Reyestrda</Table.Th>
-                  <Table.Th>Alyuminiy</Table.Th>
-                  <Table.Th>Qo'rg'oshin</Table.Th>
-                  <Table.Th>Mis</Table.Th>
+                  {materials.map((m) => (
+                    <Table.Th key={m.id}>{m.name}</Table.Th>
+                  ))}
                   <Table.Th>Manba</Table.Th>
                   <Table.Th />
                 </Table.Tr>
@@ -135,15 +136,15 @@ export default function CableTypesPage() {
                       </Table.Td>
                       {c ? (
                         <>
-                          <Table.Td>
-                            <KgPerMetreValue value={c.aluminium_kg_per_m} />
-                          </Table.Td>
-                          <Table.Td>
-                            <KgPerMetreValue value={c.lead_kg_per_m} />
-                          </Table.Td>
-                          <Table.Td>
-                            <KgPerMetreValue value={c.copper_kg_per_m} />
-                          </Table.Td>
+                          {materials.map((m) => {
+                            // Not listed in the type's version = not known for this type
+                            const item = c.items.find((i) => i.material_type_id === m.id)
+                            return (
+                              <Table.Td key={m.id}>
+                                <PerMetreValue value={item?.quantity_per_m ?? null} unit={m.unit} />
+                              </Table.Td>
+                            )
+                          })}
                           <Table.Td maw={230}>
                             <Text size="sm" lineClamp={1}>
                               {c.source_reference}
@@ -154,9 +155,9 @@ export default function CableTypesPage() {
                           </Table.Td>
                         </>
                       ) : (
-                        <Table.Td colSpan={4} maw={460}>
+                        <Table.Td colSpan={materials.length + 1} maw={460}>
                           <Text size="sm" c="orange.8">
-                            Tasdiqlangan tarkib yo'q — bu turdagi liniyalar uchun nazariy massa noma'lum.
+                            Tasdiqlangan tarkib yo'q — bu turdagi liniyalar uchun nazariy miqdor noma'lum.
                           </Text>
                         </Table.Td>
                       )}
@@ -174,7 +175,12 @@ export default function CableTypesPage() {
                             <Button
                               size="compact-sm"
                               variant="light"
-                              onClick={() => setComposing({ scope: { type: 'cable_type', id: type.id, label: type.name }, current: c })}
+                              onClick={() =>
+                                setComposing({
+                                  scope: { type: 'cable_type', id: type.id, label: type.name },
+                                  current: c ? Object.fromEntries(c.items.map((i) => [i.material_type_id, { quantity_per_m: i.quantity_per_m, scope: 'cable_type' }])) : null,
+                                })
+                              }
                             >
                               Qiymat kiritish
                             </Button>

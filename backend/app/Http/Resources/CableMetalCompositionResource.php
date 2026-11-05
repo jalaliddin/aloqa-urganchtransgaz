@@ -8,6 +8,7 @@ use App\Models\CableLine;
 use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\ParallelCableInstance;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -27,12 +28,19 @@ class CableMetalCompositionResource extends JsonResource
                 $scope instanceof CableType => $scope->name,
                 $scope instanceof CableLine => $scope->registry_number,
                 $scope instanceof CableSegment => $scope->code,
+                $scope instanceof ParallelCableInstance => $scope->auditLabel(),
                 default => null,
             },
-            // null = unknown, "0.000000" = verified zero — kept distinct on purpose
-            'aluminium_kg_per_m' => $this->aluminium_kg_per_m,
-            'lead_kg_per_m' => $this->lead_kg_per_m,
-            'copper_kg_per_m' => $this->copper_kg_per_m,
+            // One line per material; a missing material inherits, null = unknown, "0.000000" = verified zero
+            'items' => $this->items->map(fn ($i) => [
+                'material_type_id' => $i->material_type_id,
+                'code' => $i->materialType?->code,
+                'name' => $i->materialType?->name,
+                'unit' => $i->unit,
+                'quantity_per_m' => $i->quantity_per_m === null ? null : (string) $i->quantity_per_m,
+                'note' => $i->note,
+            ])->values(),
+            'effective_from' => $this->effective_from?->toDateString(),
             'source_type' => $this->source_type->value,
             'source_reference' => $this->source_reference,
             'document_id' => $this->document_id,

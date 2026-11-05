@@ -6,33 +6,31 @@ namespace App\Models;
 
 use App\Enums\CompositionSourceType;
 use App\Enums\CompositionStatus;
-use App\Enums\Metal;
 use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
- * One version of kg-per-metre values for a cable type, line or segment.
- * Values are a complete set: NULL means "unknown" for this scope (not "inherit"),
- * 0 means "checked, none". Only one approved version per scope is current.
+ * One version of the per-metre composition of a cable type, line, segment or parallel cable (its lines are
+ * in cable_material_compositions). A material without a line inherits from the less specific level; a line
+ * with NULL means "unknown here"; 0 means "checked, none". Only one approved version per scope is current.
  */
 class CableMetalComposition extends Model
 {
     use Auditable;
 
     protected $fillable = [
-        'scope_type', 'scope_id', 'aluminium_kg_per_m', 'lead_kg_per_m', 'copper_kg_per_m', 'source_type', 'source_reference',
-        'document_id', 'note', 'status', 'entered_by', 'entered_at', 'decided_by', 'decided_at', 'decision_comment',
+        'scope_type', 'scope_id', 'source_type', 'source_reference',
+        'document_id', 'note', 'effective_from', 'status', 'entered_by', 'entered_at', 'decided_by', 'decided_at', 'decision_comment',
         'superseded_at', 'superseded_by_id', 'is_demo',
     ];
 
     protected function casts(): array
     {
         return [
-            'aluminium_kg_per_m' => 'decimal:6',
-            'lead_kg_per_m' => 'decimal:6',
-            'copper_kg_per_m' => 'decimal:6',
+            'effective_from' => 'date',
             'source_type' => CompositionSourceType::class,
             'status' => CompositionStatus::class,
             'entered_at' => 'datetime',
@@ -62,9 +60,16 @@ class CableMetalComposition extends Model
         return $this->belongsTo(User::class, 'decided_by');
     }
 
-    public function kgPerMetre(Metal $metal): ?string
+    /** The material lines of this version. */
+    public function items(): HasMany
     {
-        return $this->getAttribute($metal->compositionColumn());
+        return $this->hasMany(CableMaterialComposition::class, 'composition_id');
+    }
+
+    /** Line for a material, if this version says anything about it. */
+    public function itemFor(int $materialTypeId): ?CableMaterialComposition
+    {
+        return $this->items->firstWhere('material_type_id', $materialTypeId);
     }
 
     /** Organisation of the scoped record; cable types are shared reference data (null). */
@@ -72,6 +77,10 @@ class CableMetalComposition extends Model
     {
         $scope = $this->scope;
 
-        return $scope instanceof CableType ? null : $scope?->organization_id;
+        return match (true) {
+            $scope instanceof CableType => null,
+            $scope instanceof ParallelCableInstance => $scope->segment?->organization_id,
+            default => $scope?->organization_id,
+        };
     }
 }

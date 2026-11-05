@@ -35,7 +35,7 @@ class CableTypeStatisticsTest extends FeatureTestCase
         // Pb 1 kg/m and Cu 0.5 kg/m approved for MKSB; TZG has no composition (unknown, not zero)
         $service = app(MetalCompositionService::class);
         $composition = $service->submit($this->mksb, [
-            'aluminium_kg_per_m' => '0', 'lead_kg_per_m' => '1', 'copper_kg_per_m' => '0.5',
+            'items' => $this->compositionItems(['aluminium' => '0', 'lead' => '1', 'copper' => '0.5']),
             'source_type' => 'brand_normative', 'source_reference' => 'TEST normativ',
         ], $this->at);
         $service->approve($composition, $this->user('management'), null);
@@ -84,13 +84,13 @@ class CableTypeStatisticsTest extends FeatureTestCase
         $this->assertSame('1000.00', $mksb['planned_length_m']);
         $this->assertSame('250.00', $mksb['dismantled_length_m']);
         $this->assertEqualsWithDelta(25.0, $mksb['dismantling_percent'], 0.001);
-        $this->assertSame('3000.000', $mksb['lead_kg']);
-        $this->assertSame('1500.000', $mksb['copper_kg']);
-        $this->assertSame('0.000', $mksb['aluminium_kg']);
+        $this->assertSame('3000.000', $mksb['m_lead']);
+        $this->assertSame('1500.000', $mksb['m_copper']);
+        $this->assertSame('0.000', $mksb['m_aluminium']);
 
         // No approved composition: the mass is unknown, never reported as 0
         $tzg = $rows['TEST TZG 7x4x1.2'];
-        $this->assertNull($tzg['lead_kg']);
+        $this->assertNull($tzg['m_lead']);
         $this->assertSame(1, $tzg['metal_unknown_segments']);
 
         $totals = $this->getJson('/api/reports/by_cable_type')->json('totals');
@@ -108,7 +108,7 @@ class CableTypeStatisticsTest extends FeatureTestCase
 
         $dashboard = collect($this->getJson('/api/dashboard')->assertOk()->json('data.by_cable_type'))->keyBy('name');
         $this->assertSame('1000.00', $dashboard['TEST MKSB 4x4x1.2']['total_length_m']);
-        $this->assertArrayNotHasKey('lead_kg', $dashboard['TEST MKSB 4x4x1.2']);
+        $this->assertArrayNotHasKey('m_lead', $dashboard['TEST MKSB 4x4x1.2']);
     }
 
     public function test_registry_can_be_filtered_and_searched_by_cable_type(): void
@@ -155,7 +155,7 @@ class CableTypeStatisticsTest extends FeatureTestCase
 
         $snapshot = MetalMassCalculation::query()->where('trigger', MetalCalculationTrigger::CableTypeChanged->value)->sole();
         $this->assertFalse($snapshot->is_complete, 'TZG has no composition: the new mass is unknown');
-        $this->assertNull($snapshot->lead_kg);
+        $this->assertNull($snapshot->materials['lead']['theoretical']);
         $this->assertSame($this->mksb->id, $snapshot->details['previous_cable_type_id']);
         $this->assertSame($this->tzg->id, $snapshot->details['cable_type_id']);
     }

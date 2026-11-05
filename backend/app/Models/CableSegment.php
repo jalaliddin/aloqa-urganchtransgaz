@@ -28,7 +28,7 @@ class CableSegment extends Model
 
     protected $fillable = [
         'cable_line_id', 'organization_id', 'sequence', 'code', 'name', 'start_point', 'end_point', 'location_description',
-        'laying_type', 'depth_m', 'design_length_m', 'measured_length_m',
+        'laying_type', 'depth_m', 'design_length_m', 'measured_length_m', 'parallel_cable_count',
         'geometry', 'geometry_length_m', 'bbox_min_lat', 'bbox_min_lng', 'bbox_max_lat', 'bbox_max_lng',
         'geometry_source', 'geometry_source_note', 'geometry_updated_at',
         'technical_condition', 'usage_status', 'risk_level', 'complexity_flags', 'inspection_status', 'dismantling_status',
@@ -38,6 +38,7 @@ class CableSegment extends Model
     /** Mirrors the column defaults so freshly created models are complete without a reload. */
     protected $attributes = [
         'laying_type' => 'underground',
+        'parallel_cable_count' => 1,
         'technical_condition' => 'unknown',
         'usage_status' => 'unknown',
         'risk_level' => 'low',
@@ -55,6 +56,7 @@ class CableSegment extends Model
             'depth_m' => 'decimal:2',
             'design_length_m' => 'decimal:2',
             'measured_length_m' => 'decimal:2',
+            'parallel_cable_count' => 'integer',
             'geometry' => 'array',
             'geometry_length_m' => 'decimal:2',
             'geometry_source' => GeometrySource::class,
@@ -71,6 +73,22 @@ class CableSegment extends Model
     public function cableLine(): BelongsTo
     {
         return $this->belongsTo(CableLine::class);
+    }
+
+    protected static function booted(): void
+    {
+        // Every segment has at least its first cable, however it was created
+        static::created(function (self $segment): void {
+            if (! $segment->cables()->exists()) {
+                $segment->cables()->create(['sequence' => 1]);
+            }
+        });
+    }
+
+    /** The cables laid in parallel along this segment's route (always parallel_cable_count rows). */
+    public function cables(): HasMany
+    {
+        return $this->hasMany(ParallelCableInstance::class)->orderBy('sequence');
     }
 
     public function documents(): MorphMany

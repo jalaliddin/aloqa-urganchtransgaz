@@ -53,6 +53,7 @@ class CableLine extends Model
             'laid_year_precision' => LaidYearPrecision::class,
             'design_length_m' => 'decimal:2',
             'measured_length_m' => 'decimal:2',
+            'physical_length_m' => 'decimal:2',
             'initial_cost' => 'decimal:2',
             'accumulated_depreciation' => 'decimal:2',
             'residual_value' => 'decimal:2',

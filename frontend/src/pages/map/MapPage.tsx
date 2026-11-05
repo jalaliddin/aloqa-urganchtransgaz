@@ -9,7 +9,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, downloadFile } from '@/api/client'
-import type { CableSegment, Geometry, IncidentStatus } from '@/api/types'
+import type { CableSegment, Geometry, IncidentStatus, MapFeature } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { notifyError, notifySuccess } from '@/components/common/notify'
 import { ReasonModal } from '@/components/common/ReasonModal'
@@ -74,11 +74,16 @@ export default function MapPage() {
   // The line selected on arrival (e.g. "Xaritada" from the registry) is loaded regardless of the viewport
   const [initialLineId] = useState(selectedLineId)
   const selectedFeatures = useMapFeatures({ line_id: selectedLineId }, null, selectedLineId !== null)
+  // A failed request for a new view must not blank the map: the last loaded routes stay on screen
+  const [lastFeatures, setLastFeatures] = useState<MapFeature[]>([])
+  useEffect(() => {
+    if (features.data && !features.isPlaceholderData) setLastFeatures(features.data.features)
+  }, [features.data, features.isPlaceholderData])
   const mergedFeatures = useMemo(() => {
-    const byId = new Map((features.data?.features ?? []).map((f) => [f.id, f]))
+    const byId = new Map((features.data?.features ?? lastFeatures).map((f) => [f.id, f]))
     ;(selectedFeatures.data?.features ?? []).forEach((f) => byId.set(f.id, f))
     return Array.from(byId.values())
-  }, [features.data, selectedFeatures.data])
+  }, [features.data, lastFeatures, selectedFeatures.data])
 
   // Fit only once the data for the current filters / initial selection has arrived
   const filtersKey = JSON.stringify(activeFilters)
@@ -201,6 +206,15 @@ export default function MapPage() {
         onViewChange={setBbox}
         fitKey={fitKey}
         loading={features.isFetching}
+        dataError={features.error}
+        onRetryData={() => void features.refetch()}
+        emptyHint={
+          features.data && !features.isFetching && !features.error && features.data.features.length === 0
+            ? filtered
+              ? 'Filtrga mos, geometriyasi kiritilgan uchastka topilmadi.'
+              : "Ko'rinib turgan hududda kabel trassasi yo'q."
+            : null
+        }
         editing={
           editing
             ? {

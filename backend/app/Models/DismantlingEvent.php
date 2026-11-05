@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DismantlingEvent extends Model
 {
     protected $fillable = [
-        'dismantling_order_id', 'type', 'from_status', 'to_status', 'occurred_at', 'cable_segment_id',
+        'dismantling_order_id', 'type', 'from_status', 'to_status', 'occurred_at', 'cable_segment_id', 'parallel_cable_instance_id',
         'extracted_length_m', 'description', 'user_id',
     ];
 
@@ -35,6 +35,11 @@ class DismantlingEvent extends Model
     public function segment(): BelongsTo
     {
         return $this->belongsTo(CableSegment::class, 'cable_segment_id');
+    }
+
+    public function cable(): BelongsTo
+    {
+        return $this->belongsTo(ParallelCableInstance::class, 'parallel_cable_instance_id');
     }
 
     public function user(): BelongsTo

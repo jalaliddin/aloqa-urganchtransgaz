@@ -12,6 +12,7 @@ use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Services\AuditLogger;
+use App\Services\CableLengthService;
 use App\Services\CableRegistryService;
 use App\Services\GeometryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -252,6 +253,9 @@ class MapController extends Controller
                     'dismantling_status' => $s->dismantling_status->value,
                     'design_length_m' => $s->design_length_m,
                     'measured_length_m' => $s->measured_length_m,
+                    // Drawn once; cable metres = route × parallel cables
+                    'parallel_cable_count' => $s->parallel_cable_count,
+                    'physical_length_m' => app(CableLengthService::class)->physical($s),
                     'geometry_length_m' => $s->geometry_length_m,
                     'geometry_source' => $s->geometry_source?->value,
                     'is_demo' => $s->geometry_source === GeometrySource::Demo || $s->cableLine->is_demo,

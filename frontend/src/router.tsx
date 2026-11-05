@@ -98,7 +98,7 @@ export const router = createBrowserRouter([
       { path: 'reports', handle: crumb('Hisobotlar'), element: guard(['reports.view'], <ReportsPage />) },
       { path: 'users', handle: crumb('Foydalanuvchilar'), element: guard(['users.manage'], <UsersPage />) },
       { path: 'audit', handle: crumb('Audit'), element: guard(['audit.view', 'alerts.view'], <AuditPage />) },
-      { path: 'settings', handle: crumb('Sozlamalar'), element: guard(['settings.manage'], <SettingsPage />) },
+      { path: 'settings', handle: crumb('Sozlamalar'), element: guard(['settings.manage', 'expense_dictionaries.manage'], <SettingsPage />) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

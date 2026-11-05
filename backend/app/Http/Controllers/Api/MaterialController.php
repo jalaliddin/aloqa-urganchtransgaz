@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\MaterialReceiptStatus;
-use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
 use App\Enums\WarehouseTransactionType;
 use App\Http\Controllers\Controller;
@@ -13,6 +12,7 @@ use App\Http\Resources\MaterialReceiptResource;
 use App\Models\DismantlingOrder;
 use App\Models\MaterialItem;
 use App\Models\MaterialReceipt;
+use App\Models\MaterialType;
 use App\Models\User;
 use App\Models\WarehouseTransaction;
 use App\Services\MaterialService;
@@ -37,7 +37,7 @@ class MaterialController extends Controller
         ]);
 
         $query = MaterialReceipt::query()->visibleTo($request->user())
-            ->with(['organization:id,name,short_name', 'dismantlingOrder:id,number,status,actual_length_m', 'handedOverBy:id,name', 'receivedBy:id,name', 'items'])
+            ->with(['organization:id,name,short_name', 'dismantlingOrder:id,number,status,actual_length_m', 'handedOverBy:id,name', 'receivedBy:id,name', 'items.materialType'])
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($filters['organization_id'] ?? null, fn ($q, $id) => $q->where('organization_id', $id))
             ->when($filters['dismantling_order_id'] ?? null, fn ($q, $id) => $q->where('dismantling_order_id', $id))
@@ -58,13 +58,13 @@ class MaterialController extends Controller
             'handed_over_by' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
             'notes' => ['nullable', 'string', 'max:5000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
-            'items.*.material_type' => ['required', Rule::enum(MaterialType::class)],
+            'items.*.material_type_id' => ['required', 'integer', Rule::exists('material_types', 'id')->where('is_active', true)],
             'items.*.description' => ['nullable', 'string', 'max:255'],
-            // Non-ferrous metals are weighed: kg only, so masses can be compared with the act and theory
+            // Composition materials are received in their own unit, so quantities compare with the act and theory
             'items.*.unit' => ['required', Rule::enum(MaterialUnit::class), function (string $attribute, mixed $value, \Closure $fail) use ($request): void {
-                $type = MaterialType::tryFrom((string) $request->input(str_replace('.unit', '.material_type', $attribute)));
-                if ($type?->metal() !== null && $value !== MaterialUnit::Kg->value) {
-                    $fail("Alyuminiy, qo'rg'oshin va mis kilogrammda (kg) kiritiladi.");
+                $type = MaterialType::query()->find($request->input(str_replace('.unit', '.material_type_id', $attribute)));
+                if ($type?->is_composition && $value !== $type->unit) {
+                    $fail("{$type->name} {$type->unit} birligida kiritiladi.");
                 }
             }],
             'items.*.handed_over_quantity' => ['required', 'numeric', 'min:0', 'decimal:0,3'],
@@ -166,7 +166,7 @@ class MaterialController extends Controller
     {
         $receipt->load([
             'organization:id,name,short_name', 'dismantlingOrder', 'handedOverBy:id,name', 'receivedBy:id,name',
-            'discrepancyDecider:id,name', 'items.segment:id,code', 'items.transactions.creator:id,name', 'items.transactions.decider:id,name',
+            'discrepancyDecider:id,name', 'items.segment:id,code', 'items.materialType', 'items.transactions.creator:id,name', 'items.transactions.decider:id,name',
             'documents.uploader:id,name',
         ]);
         $receipt->setAttribute('discrepancies', $this->materials->discrepancies($receipt));

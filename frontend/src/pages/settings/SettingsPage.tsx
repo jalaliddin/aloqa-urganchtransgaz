@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api, ApiError } from '@/api/client'
+import { useAuth } from '@/auth/AuthContext'
 import { useOrganizations, usePipelines } from '@/api/queries'
 import type { GasPipeline, MapSettings, Meta, Organization } from '@/api/types'
 import { notifySuccess } from '@/components/common/notify'
@@ -16,33 +17,48 @@ import { ReasonModal } from '@/components/common/ReasonModal'
 import { ApiErrorAlert, PageSkeleton } from '@/components/common/States'
 import { formatLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
+import { ExpenseCategories, MaterialTypes, MeasurementUnits } from './DictionaryTabs'
 
 export default function SettingsPage() {
+  const { can } = useAuth()
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') ?? 'map'
+  // Accountants keep the expense dictionaries without access to the system settings
+  const tabs = [
+    ...(can('settings.manage')
+      ? [
+          { value: 'map', label: 'Xarita provayderi', panel: <MapSettingsForm /> },
+          { value: 'organizations', label: 'Tashkilotlar', panel: <Organizations /> },
+          { value: 'pipelines', label: 'Gaz quvurlari', panel: <Pipelines /> },
+          { value: 'materials', label: 'Material turlari', panel: <MaterialTypes /> },
+          { value: 'rules', label: 'Biznes qoidalari', panel: <Rules /> },
+        ]
+      : []),
+    ...(can('expense_dictionaries.manage')
+      ? [
+          { value: 'expense_categories', label: 'Xarajat toifalari', panel: <ExpenseCategories /> },
+          { value: 'units', label: "O'lchov birliklari", panel: <MeasurementUnits /> },
+        ]
+      : []),
+  ]
+  const requested = params.get('tab')
+  const tab = tabs.some((t) => t.value === requested) ? requested! : (tabs[0]?.value ?? 'map')
 
   return (
     <>
       <PageHeader title="Sozlamalar" description="Tizim sozlamalari va ma'lumotnomalar. Barcha o'zgarishlar audit jurnaliga yoziladi." />
-      <Tabs value={tab} onChange={(t) => setParams({ tab: t ?? 'map' })} keepMounted={false}>
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t ?? tabs[0]?.value ?? 'map' })} keepMounted={false}>
         <Tabs.List mb="md">
-          <Tabs.Tab value="map">Xarita provayderi</Tabs.Tab>
-          <Tabs.Tab value="organizations">Tashkilotlar</Tabs.Tab>
-          <Tabs.Tab value="pipelines">Gaz quvurlari</Tabs.Tab>
-          <Tabs.Tab value="rules">Biznes qoidalari</Tabs.Tab>
+          {tabs.map((t) => (
+            <Tabs.Tab key={t.value} value={t.value}>
+              {t.label}
+            </Tabs.Tab>
+          ))}
         </Tabs.List>
-        <Tabs.Panel value="map">
-          <MapSettingsForm />
-        </Tabs.Panel>
-        <Tabs.Panel value="organizations">
-          <Organizations />
-        </Tabs.Panel>
-        <Tabs.Panel value="pipelines">
-          <Pipelines />
-        </Tabs.Panel>
-        <Tabs.Panel value="rules">
-          <Rules />
-        </Tabs.Panel>
+        {tabs.map((t) => (
+          <Tabs.Panel key={t.value} value={t.value}>
+            {t.panel}
+          </Tabs.Panel>
+        ))}
       </Tabs>
     </>
   )
@@ -72,6 +88,7 @@ function MapSettingsForm() {
       tile_url: '',
       attribution: '',
       max_zoom: 19,
+      max_native_zoom: 19,
       lat: 41.55,
       lng: 60.63,
       default_zoom: 8,
@@ -96,6 +113,7 @@ function MapSettingsForm() {
       tile_url: data.map.tile_url,
       attribution: data.map.attribution,
       max_zoom: data.map.max_zoom,
+      max_native_zoom: data.map.max_native_zoom,
       lat: data.map.default_center[0],
       lng: data.map.default_center[1],
       default_zoom: data.map.default_zoom,
@@ -114,6 +132,7 @@ function MapSettingsForm() {
         tile_url: values.tile_url,
         attribution: values.attribution,
         max_zoom: values.max_zoom,
+        max_native_zoom: values.max_native_zoom,
         default_center: [values.lat, values.lng],
         default_zoom: values.default_zoom,
         // Empty imagery URL switches the satellite layer off
@@ -143,8 +162,9 @@ function MapSettingsForm() {
           <Stack gap="sm">
             <TextInput label="Tile URL shabloni" required description="Masalan: https://tile.openstreetmap.org/{z}/{x}/{y}.png" {...form.getInputProps('tile_url')} />
             <Textarea label="Attribution (HTML, faqat havolalar)" required autosize {...form.getInputProps('attribution')} />
-            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+            <SimpleGrid cols={{ base: 2, sm: 5 }}>
               <NumberInput label="Maks. zoom" min={1} max={22} {...form.getInputProps('max_zoom')} />
+              <NumberInput label="Tile serveri maks. darajasi" description="OSM: 19" min={1} max={22} {...form.getInputProps('max_native_zoom')} />
               <NumberInput label="Boshlang'ich zoom" min={1} max={22} {...form.getInputProps('default_zoom')} />
               <NumberInput label="Markaz: kenglik" decimalScale={5} min={-90} max={90} {...form.getInputProps('lat')} />
               <NumberInput label="Markaz: uzunlik" decimalScale={5} min={-180} max={180} {...form.getInputProps('lng')} />

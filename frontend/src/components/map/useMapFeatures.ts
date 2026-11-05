@@ -14,7 +14,9 @@ export function cleanParams(filters: CableFilters): Record<string, unknown> {
 export function useMapFeatures(filters: CableFilters, bbox?: string | null, enabled = true) {
   return useQuery({
     queryKey: ['map-features', filters, bbox ?? null],
-    queryFn: async () => (await api.get<MapFeatureCollection>('/map/features', { params: { ...cleanParams(filters), bbox: bbox ?? undefined } })).data,
+    // The signal cancels the request of a viewport that is no longer shown
+    queryFn: async ({ signal }) =>
+      (await api.get<MapFeatureCollection>('/map/features', { params: { ...cleanParams(filters), bbox: bbox ?? undefined }, signal })).data,
     placeholderData: keepPreviousData,
     enabled,
   })
@@ -43,8 +45,8 @@ export function useMissingGeometry(filters: CableFilters) {
 export function useMapIncidents(params: { status: string[]; line_id?: number | null; bbox?: string | null }, enabled = true) {
   return useQuery({
     queryKey: ['map-incidents', params],
-    queryFn: async () =>
-      (await api.get<{ type: 'FeatureCollection'; features: IncidentFeature[] }>('/map/incidents', { params: cleanParams(params) })).data.features,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ type: 'FeatureCollection'; features: IncidentFeature[] }>('/map/incidents', { params: cleanParams(params), signal })).data.features,
     placeholderData: keepPreviousData,
     enabled: enabled && params.status.length > 0,
   })

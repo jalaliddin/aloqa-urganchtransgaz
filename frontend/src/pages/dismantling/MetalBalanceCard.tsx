@@ -4,24 +4,23 @@ import { IconAlertTriangle, IconInfoCircle, IconScale } from '@tabler/icons-reac
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, ApiError } from '@/api/client'
-import { METALS, type DismantlingOrder, type MassDifference, type MetalKey } from '@/api/types'
+import type { DismantlingOrder, QuantityDifference } from '@/api/types'
 import { notifySuccess } from '@/components/common/notify'
 import { ApiErrorAlert } from '@/components/common/States'
-import { MassValue } from '@/components/metal/MetalValue'
-import { formatDateTime, formatLength, formatMass, formatPercent } from '@/lib/format'
+import { QuantityValue } from '@/components/metal/MetalValue'
+import { formatDateTime, formatLength, formatMaterialQuantity, formatPercent, unitLabel } from '@/lib/format'
+import { useMaterialTypes } from '@/lib/meta'
 
-const METAL_LABEL: Record<MetalKey, string> = { aluminium: 'Alyuminiy', lead: "Qo'rg'oshin", copper: 'Mis' }
-
-function Difference({ diff }: { diff: MassDifference }) {
-  if (diff.kg === null) {
+function Difference({ diff, unit }: { diff: QuantityDifference; unit: string }) {
+  if (diff.value === null) {
     return (
       <Text size="xs" c="dimmed">
         —
       </Text>
     )
   }
-  const sign = Number(diff.kg) > 0 ? '+' : ''
-  const text = `${sign}${formatMass(diff.kg)}${diff.percent === null ? '' : ` (${sign}${formatPercent(diff.percent)})`}`
+  const sign = Number(diff.value) > 0 ? '+' : ''
+  const text = `${sign}${formatMaterialQuantity(diff.value, unit)}${diff.percent === null ? '' : ` (${sign}${formatPercent(diff.percent)})`}`
 
   return diff.exceeds ? (
     <Tooltip label="Ruxsat etilgan chegaradan katta — tekshiruv talab qilinadi">
@@ -38,41 +37,42 @@ function Difference({ diff }: { diff: MassDifference }) {
 }
 
 /**
- * Three separate figures per metal — theoretical (extracted length × kg/m), per dismantling act,
+ * Three separate figures per material — theoretical (extracted cable metres × quantity per metre), per dismantling act,
  * accepted by the warehouse — with the differences between them. Nothing is equalised or hidden.
  */
 export function MetalBalanceCard({ order, onChanged }: { order: DismantlingOrder; onChanged: () => void }) {
   const [recording, setRecording] = useState(false)
   const balance = order.metal_balance
   if (!balance) return null
+  const rows = Object.values(balance.materials)
   const canRecord = !!order.can?.record_event && ['in_progress', 'partially_completed', 'completed'].includes(order.status)
 
   return (
-    <Paper p="md" mb="md" aria-label="Rangli metall balansi">
+    <Paper p="md" mb="md" aria-label="Materiallar balansi">
       <Group justify="space-between" align="flex-start" mb="xs" wrap="wrap">
         <div>
-          <Title order={3}>Rangli metall balansi</Title>
+          <Title order={3}>Materiallar balansi</Title>
           <Text size="sm" c="dimmed">
-            Chiqarilgan uzunlik: {formatLength(balance.extracted_length_m)}. Farq chegarasi: ±{balance.tolerance_percent} %.
+            Chiqarilgan kabel: {formatLength(balance.extracted_length_m)} (kabel-metr). Farq chegarasi: ±{balance.tolerance_percent} %.
           </Text>
         </div>
         {canRecord && (
           <Button size="xs" variant="light" leftSection={<IconScale size={14} />} onClick={() => setRecording(true)}>
-            {order.act_masses.recorded_at ? 'Dalolatnoma massasini tuzatish' : 'Dalolatnoma massasini kiritish'}
+            {order.act_masses.recorded_at ? 'Dalolatnoma miqdorini tuzatish' : 'Dalolatnoma miqdorini kiritish'}
           </Button>
         )}
       </Group>
-      {Number(balance.unassigned_length_m) > 0 && METALS.some((m) => !balance.metals[m].theoretical_complete) && (
+      {Number(balance.unassigned_length_m) > 0 && rows.some((m) => !m.theoretical_complete) && (
         <Text size="xs" c="dimmed" mb="xs">
-          {formatLength(balance.unassigned_length_m)} uchastkaga biriktirilmagan holda kiritilgan; uchastkalar tarkibi har xil bo'lsa, bu qism
-          uchun nazariy massa noma'lum hisoblanadi.
+          {formatLength(balance.unassigned_length_m)} kabelga biriktirilmagan holda kiritilgan; kabellar tarkibi har xil bo'lsa, bu qism uchun
+          nazariy miqdor noma'lum hisoblanadi.
         </Text>
       )}
       <Table.ScrollContainer minWidth={720}>
         <Table fz="sm">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>Metall</Table.Th>
+              <Table.Th>Material</Table.Th>
               <Table.Th>Nazariy</Table.Th>
               <Table.Th>Dalolatnoma bo'yicha</Table.Th>
               <Table.Th>Omborga qabul qilingan</Table.Th>
@@ -81,35 +81,37 @@ export function MetalBalanceCard({ order, onChanged }: { order: DismantlingOrder
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {METALS.map((m) => {
-              const row = balance.metals[m]
-              return (
-                <Table.Tr key={m}>
-                  <Table.Td fw={500}>{METAL_LABEL[m]}</Table.Td>
-                  <Table.Td>
-                    <MassValue kg={row.theoretical_kg} incomplete={!row.theoretical_complete && Number(row.theoretical_known_part_kg) > 0} knownPart={row.theoretical_known_part_kg} />
-                  </Table.Td>
-                  <Table.Td>
-                    <MassValue kg={row.act_kg} />
-                  </Table.Td>
-                  <Table.Td>
-                    <MassValue kg={row.warehouse_kg} />
-                  </Table.Td>
-                  <Table.Td>
-                    <Difference diff={row.act_vs_theoretical} />
-                  </Table.Td>
-                  <Table.Td>
-                    <Difference diff={row.warehouse_vs_act} />
-                  </Table.Td>
-                </Table.Tr>
-              )
-            })}
+            {rows.map((row) => (
+              <Table.Tr key={row.code}>
+                <Table.Td fw={500}>{row.name}</Table.Td>
+                <Table.Td>
+                  <QuantityValue
+                    value={row.theoretical}
+                    unit={row.unit}
+                    incomplete={!row.theoretical_complete && Number(row.theoretical_known_part) > 0}
+                    knownPart={row.theoretical_known_part}
+                  />
+                </Table.Td>
+                <Table.Td>
+                  <QuantityValue value={row.act} unit={row.unit} />
+                </Table.Td>
+                <Table.Td>
+                  <QuantityValue value={row.warehouse} unit={row.unit} />
+                </Table.Td>
+                <Table.Td>
+                  <Difference diff={row.act_vs_theoretical} unit={row.unit} />
+                </Table.Td>
+                <Table.Td>
+                  <Difference diff={row.warehouse_vs_act} unit={row.unit} />
+                </Table.Td>
+              </Table.Tr>
+            ))}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
       {order.act_masses.recorded_at && (
         <Text size="xs" c="dimmed" mt="xs">
-          Dalolatnoma massasi: {order.act_masses.recorded_by ?? '—'}, {formatDateTime(order.act_masses.recorded_at)}. Tuzatishlar audit jurnalida.
+          Dalolatnoma miqdori: {order.act_masses.recorded_by ?? '—'}, {formatDateTime(order.act_masses.recorded_at)}. Tuzatishlar audit jurnalida.
         </Text>
       )}
       {recording && <ActMassesModal order={order} onClose={() => setRecording(false)} onSaved={onChanged} />}
@@ -117,38 +119,36 @@ export function MetalBalanceCard({ order, onChanged }: { order: DismantlingOrder
   )
 }
 
-const toInput = (v: string | null): number | '' => (v === null ? '' : Number(v))
-
 function ActMassesModal({ order, onClose, onSaved }: { order: DismantlingOrder; onClose: () => void; onSaved: () => void }) {
+  const { composition: materials } = useMaterialTypes()
   const correction = order.act_masses.recorded_at !== null
   const acts = (order.documents ?? []).filter((d) => d.type === 'dismantling_act' && !d.voided_at)
+  const recorded = new Map((order.act_masses.items ?? []).map((i) => [i.material_type_id, i.quantity]))
   const form = useForm({
     initialValues: {
-      aluminium_kg: toInput(order.act_masses.aluminium_kg),
-      lead_kg: toInput(order.act_masses.lead_kg),
-      copper_kg: toInput(order.act_masses.copper_kg),
+      // Empty = not stated in the act (unknown); 0 = the act says none
+      quantities: Object.fromEntries(materials.map((m) => [String(m.id), recorded.has(m.id) ? Number(recorded.get(m.id)) : ''])) as Record<string, number | ''>,
       document_id: order.act_masses.document_id ? String(order.act_masses.document_id) : acts[0] ? String(acts[0].id) : null,
       reason: '',
     },
     validate: {
       document_id: (v) => (!v ? 'Demontaj dalolatnomasini tanlang' : null),
       reason: (v) => (correction && v.trim().length < 5 ? 'Tuzatish sababini kiriting' : null),
-      aluminium_kg: (_v, values) =>
-        values.aluminium_kg === '' && values.lead_kg === '' && values.copper_kg === '' ? "Kamida bitta massani kiriting (olinmagan bo'lsa 0)" : null,
+      quantities: (q) => (Object.values(q).every((v) => v === '') ? "Kamida bitta material miqdorini kiriting (olinmagan bo'lsa 0)" : null),
     },
   })
 
   const save = useMutation({
     mutationFn: async (values: typeof form.values) =>
       api.put(`/dismantling-orders/${order.id}/act-masses`, {
-        aluminium_kg: values.aluminium_kg === '' ? null : values.aluminium_kg,
-        lead_kg: values.lead_kg === '' ? null : values.lead_kg,
-        copper_kg: values.copper_kg === '' ? null : values.copper_kg,
+        items: Object.entries(values.quantities)
+          .filter(([, v]) => v !== '')
+          .map(([id, v]) => ({ material_type_id: Number(id), quantity: v })),
         document_id: Number(values.document_id),
         reason: values.reason || null,
       }),
     onSuccess: () => {
-      notifySuccess('Dalolatnoma massasi saqlandi')
+      notifySuccess('Dalolatnoma miqdori saqlandi')
       onSaved()
       onClose()
     },
@@ -158,11 +158,11 @@ function ActMassesModal({ order, onClose, onSaved }: { order: DismantlingOrder; 
   })
 
   return (
-    <Modal opened onClose={onClose} size="lg" title={<Text fw={600}>Dalolatnoma bo'yicha amalda olingan massa</Text>}>
+    <Modal opened onClose={onClose} size="lg" title={<Text fw={600}>Dalolatnoma bo'yicha amalda olingan miqdor</Text>}>
       <form onSubmit={form.onSubmit((v) => save.mutate(v))} noValidate>
         <Stack gap="sm">
           <Alert variant="light" color="blue" icon={<IconInfoCircle size={18} />}>
-            Massalar dalolatnomadagi kabi kiritiladi va nazariy hisob bilan almashtirilmaydi. Bo'sh maydon — <b>noma'lum</b>, <b>0</b> — metall
+            Miqdorlar dalolatnomadagi kabi kiritiladi va nazariy hisob bilan almashtirilmaydi. Bo'sh maydon — <b>noma'lum</b>, <b>0</b> — material
             olinmagan.
           </Alert>
           {acts.length === 0 ? (
@@ -178,20 +178,29 @@ function ActMassesModal({ order, onClose, onSaved }: { order: DismantlingOrder; 
             />
           )}
           <SimpleGrid cols={{ base: 1, sm: 3 }}>
-            {(['aluminium', 'lead', 'copper'] as const).map((m) => (
+            {materials.map((m) => (
               <NumberInput
-                key={m}
-                label={METAL_LABEL[m]}
+                key={m.id}
+                label={m.name}
                 placeholder="noma'lum"
                 min={0}
                 decimalScale={3}
                 allowNegative={false}
                 thousandSeparator=" "
-                rightSection={<Text size="xs" c="dimmed">kg</Text>}
-                {...form.getInputProps(`${m}_kg`)}
+                rightSection={
+                  <Text size="xs" c="dimmed">
+                    {unitLabel(m.unit)}
+                  </Text>
+                }
+                {...form.getInputProps(`quantities.${m.id}`)}
               />
             ))}
           </SimpleGrid>
+          {form.errors.quantities && (
+            <Text size="sm" c="red.7">
+              {form.errors.quantities}
+            </Text>
+          )}
           {correction && (
             <>
               <Badge color="orange" variant="light">

@@ -13,6 +13,8 @@ use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
 use App\Models\CableType;
 use App\Models\Document;
+use App\Models\MaterialType;
+use App\Models\ParallelCableInstance;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -21,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * kg/m composition versions. A new value is entered as "pending" and becomes effective
+ * Per-metre composition versions (one line per material). A new version is entered as "pending" and becomes effective
  * only after a second authorised person approves it; the previous approved version is
  * kept as "superseded" (never overwritten). Every approval stores calculation snapshots
  * for the affected segments, so earlier theoretical masses remain traceable.
@@ -32,6 +34,7 @@ final class MetalCompositionService
         'cable_type' => CableType::class,
         'cable_line' => CableLine::class,
         'cable_segment' => CableSegment::class,
+        'parallel_cable' => ParallelCableInstance::class,
     ];
 
     public function __construct(
@@ -57,12 +60,26 @@ final class MetalCompositionService
             $this->assertDocumentBelongs((int) $data['document_id'], $scope);
         }
 
-        $composition = $scope->compositions()->create([
-            ...Arr::only($data, ['aluminium_kg_per_m', 'lead_kg_per_m', 'copper_kg_per_m', 'source_type', 'source_reference', 'document_id', 'note']),
-            'status' => CompositionStatus::Pending,
-            'entered_by' => $user->id,
-            'entered_at' => now(),
-        ]);
+        $composition = DB::transaction(function () use ($scope, $data, $user): CableMetalComposition {
+            $composition = $scope->compositions()->create([
+                ...Arr::only($data, ['source_type', 'source_reference', 'document_id', 'note', 'effective_from']),
+                'status' => CompositionStatus::Pending,
+                'entered_by' => $user->id,
+                'entered_at' => now(),
+            ]);
+            // Unit comes from the dictionary (e.g. kg → kg per metre); a NULL quantity is stored as unknown
+            $types = MaterialType::query()->whereIn('id', collect($data['items'])->pluck('material_type_id'))->get()->keyBy('id');
+            foreach ($data['items'] as $item) {
+                $composition->items()->create([
+                    'material_type_id' => $item['material_type_id'],
+                    'quantity_per_m' => $item['quantity_per_m'],
+                    'unit' => $types[$item['material_type_id']]->unit,
+                    'note' => $item['note'] ?? null,
+                ]);
+            }
+
+            return $composition->load('items.materialType');
+        });
         $this->audit->log('composition_submitted', $composition, null, $this->values($composition), $data['source_reference'] ?? null, $composition->organizationId());
 
         return $composition;
@@ -132,18 +149,25 @@ final class MetalCompositionService
      */
     public function affectedSegments(CableMetalComposition $composition): Collection
     {
-        $query = CableSegment::query()->with('cableLine:id,cable_type_id,organization_id');
+        $query = CableSegment::query()->with(['cables', 'cableLine:id,cable_type_id,organization_id']);
 
         $segments = match ($composition->scope_type) {
+            'parallel_cable' => $query->whereHas('cables', fn ($q) => $q->whereKey($composition->scope_id))->get(),
             'cable_segment' => $query->whereKey($composition->scope_id)->get(),
             'cable_line' => $query->where('cable_line_id', $composition->scope_id)->get(),
-            'cable_type' => $query->whereHas('cableLine', fn ($q) => $q->where('cable_type_id', $composition->scope_id))->get(),
+            'cable_type' => $query->where(fn ($w) => $w
+                ->whereHas('cableLine', fn ($q) => $q->where('cable_type_id', $composition->scope_id))
+                ->orWhereHas('cables', fn ($q) => $q->where('cable_type_id', $composition->scope_id)))->get(),
             default => collect(),
         };
 
-        $resolved = $this->calculator->resolve($segments);
+        $cables = $segments->flatMap(fn (CableSegment $s) => $s->cables->each(fn ($c) => $c->setRelation('segment', $s)));
+        $resolved = $this->calculator->resolve($cables);
 
-        return $segments->filter(fn (CableSegment $s) => $resolved[$s->id]['composition']?->id === $composition->id)->values();
+        // Segments where at least one material of at least one cable now comes from this version
+        return $segments->filter(fn (CableSegment $s) => $s->cables->contains(
+            fn ($c) => collect($resolved[$c->id] ?? [])->contains(fn ($r) => $r['composition_id'] === $composition->id),
+        ))->values();
     }
 
     private function assertDecidable(CableMetalComposition $composition, User $user): void
@@ -174,6 +198,10 @@ final class MetalCompositionService
         if ($scope instanceof CableSegment) {
             $owners[] = ['cable_line', $scope->cable_line_id];
         }
+        if ($scope instanceof ParallelCableInstance) {
+            $owners[] = ['cable_segment', $scope->cable_segment_id];
+            $owners[] = ['cable_line', $scope->segment->cable_line_id];
+        }
 
         $ok = $document !== null && collect($owners)->contains(fn ($o) => $document->documentable_type === $o[0] && (int) $document->documentable_id === (int) $o[1]);
         if (! $ok) {
@@ -186,9 +214,9 @@ final class MetalCompositionService
     {
         return [
             'scope' => $composition->scope_type.':'.$composition->scope_id,
-            'aluminium_kg_per_m' => $composition->aluminium_kg_per_m,
-            'lead_kg_per_m' => $composition->lead_kg_per_m,
-            'copper_kg_per_m' => $composition->copper_kg_per_m,
+            'items' => $composition->items()->with('materialType:id,code')->get()
+                ->mapWithKeys(fn ($i) => [$i->materialType->code => $i->quantity_per_m === null ? null : (string) $i->quantity_per_m])->all(),
+            'effective_from' => $composition->effective_from?->toDateString(),
             'source_type' => $composition->source_type->value,
             'source_reference' => $composition->source_reference,
             'document_id' => $composition->document_id,

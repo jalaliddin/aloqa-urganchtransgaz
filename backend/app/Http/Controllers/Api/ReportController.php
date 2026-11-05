@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Reports\Report;
 use App\Reports\ReportRegistry;
 use App\Services\AuditLogger;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -62,7 +63,7 @@ class ReportController extends Controller
         $report = $this->reports->find($key) ?? abort(404);
         abort_unless($report->availableTo($request->user()), 403);
         $filters = $this->filters($request);
-        $format = $request->validate(['format' => ['required', 'in:xlsx,csv']])['format'];
+        $format = $request->validate(['format' => ['required', 'in:xlsx,csv,pdf']])['format'];
         $user = $request->user();
 
         $source = $report->source($user, $filters);
@@ -86,6 +87,18 @@ class ReportController extends Controller
                 }
                 fclose($out);
             }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        if ($format === 'pdf') {
+            $export = new ReportExport($report, $columns, $rows->all());
+
+            return Pdf::loadView('pdf.report', [
+                'title' => $report->title(),
+                'headings' => $export->headings(),
+                'columns' => $columns,
+                'rows' => $export->array(),
+                'filters' => array_filter($filters, fn ($v) => $v !== null && $v !== ''),
+            ])->setPaper('a4', 'landscape')->download($fileName);
         }
 
         return Excel::download(new ReportExport($report, $columns, $rows->all()), $fileName);
@@ -131,6 +144,10 @@ class ReportController extends Controller
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
             'only_discrepancies' => ['nullable', 'boolean'],
+            'dismantling_order_id' => ['nullable', 'integer'],
+            'cable_type_id' => ['nullable', 'integer'],
+            'cable_segment_id' => ['nullable', 'integer'],
+            'category_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:200'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);

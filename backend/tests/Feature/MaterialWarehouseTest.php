@@ -77,7 +77,7 @@ class MaterialWarehouseTest extends FeatureTestCase
 
     private function cable(string $handedOver, string $accepted): array
     {
-        return ['material_type' => 'cable_whole', 'unit' => 'm', 'handed_over_quantity' => $handedOver, 'accepted_quantity' => $accepted, 'measured_on' => now()->toDateString()];
+        return ['material_type_id' => $this->materialTypeId('cable_whole'), 'unit' => 'm', 'handed_over_quantity' => $handedOver, 'accepted_quantity' => $accepted, 'measured_on' => now()->toDateString()];
     }
 
     public function test_receipt_without_discrepancy_is_received(): void

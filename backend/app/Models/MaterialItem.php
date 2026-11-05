@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
 use App\Enums\WarehouseTransactionStatus;
 use App\Models\Concerns\Auditable;
@@ -18,19 +17,23 @@ class MaterialItem extends Model
     use Auditable;
 
     protected $fillable = [
-        'material_receipt_id', 'cable_segment_id', 'material_type', 'description', 'unit',
+        'material_receipt_id', 'cable_segment_id', 'material_type_id', 'description', 'unit',
         'handed_over_quantity', 'accepted_quantity', 'measured_on', 'storage_location', 'notes',
     ];
 
     protected function casts(): array
     {
         return [
-            'material_type' => MaterialType::class,
             'unit' => MaterialUnit::class,
             'handed_over_quantity' => 'decimal:3',
             'accepted_quantity' => 'decimal:3',
             'measured_on' => 'date',
         ];
+    }
+
+    public function materialType(): BelongsTo
+    {
+        return $this->belongsTo(MaterialType::class);
     }
 
     public function receipt(): BelongsTo

@@ -6,6 +6,7 @@ namespace App\Reports;
 
 use App\Models\CableIncident;
 use App\Models\User;
+use App\Reports\Concerns\MaterialColumns;
 use App\Services\MetalMassCalculator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -17,6 +18,8 @@ use Illuminate\Support\Collection;
  */
 final class IncidentMetalReport extends Report
 {
+    use MaterialColumns;
+
     public function __construct(private readonly MetalMassCalculator $calculator) {}
 
     public function key(): string
@@ -53,15 +56,13 @@ final class IncidentMetalReport extends Report
             ['key' => 'cable_type', 'label' => 'Kabel turi', 'type' => 'text'],
             ['key' => 'status', 'label' => 'Holat', 'type' => 'enum:incident_status'],
             ['key' => 'length_m', 'label' => 'Uzunlik, m', 'type' => 'length'],
-            ['key' => 'aluminium_kg', 'label' => 'Alyuminiy (hisobiy), kg', 'type' => 'mass'],
-            ['key' => 'lead_kg', 'label' => "Qo'rg'oshin (hisobiy), kg", 'type' => 'mass'],
-            ['key' => 'copper_kg', 'label' => 'Mis (hisobiy), kg', 'type' => 'mass'],
+            ...$this->compositionColumns('hisobiy'),
         ];
     }
 
     public function totalColumns(): array
     {
-        return ['length_m', 'aluminium_kg', 'lead_kg', 'copper_kg'];
+        return ['length_m', ...$this->compositionKeys()];
     }
 
     public function source(User $user, array $filters): Builder|Collection
@@ -84,9 +85,7 @@ final class IncidentMetalReport extends Report
             'status' => $i->status->value,
             'length_m' => $i->length_m,
             // NULL = composition unknown — shown as "noma'lum", never as 0
-            'aluminium_kg' => $metals[$i->id]['metals']['aluminium']['theoretical_kg'],
-            'lead_kg' => $metals[$i->id]['metals']['lead']['theoretical_kg'],
-            'copper_kg' => $metals[$i->id]['metals']['copper']['theoretical_kg'],
+            ...collect($metals[$i->id]['materials'])->mapWithKeys(fn ($m, $code) => ['m_'.$code => $m['theoretical']])->all(),
         ])->values();
     }
 

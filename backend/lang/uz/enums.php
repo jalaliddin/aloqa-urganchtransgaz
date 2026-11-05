@@ -55,7 +55,7 @@ return [
         'import' => 'GeoJSON import',
     ],
     'segment_inspection_status' => [
-        'not_inspected' => "Tekshirilmagan",
+        'not_inspected' => 'Tekshirilmagan',
         'scheduled' => 'Tekshiruv rejalashtirilgan',
         'inspected' => 'Tekshirilgan',
         'requires_reinspection' => 'Qayta tekshiruv talab qilinadi',
@@ -127,18 +127,15 @@ return [
         'authority_appeal' => 'Vakolatli organlarga murojaat',
         'authority_response' => 'Vakolatli organ javobi',
         'official_decision' => 'Qaror / rasmiy xat',
+        'timesheet' => 'Tabel / naryad',
+        'waybill' => "Yo'l varaqasi",
+        'fuel_receipt' => "Yoqilg'i cheki / hisob-faktura",
+        'service_act' => 'Bajarilgan xizmat dalolatnomasi',
+        'contract' => 'Shartnoma',
+        'payment_document' => "To'lov hujjati",
         'photo' => 'Foto',
         'video' => 'Video',
         'other' => 'Boshqa hujjat',
-    ],
-    'material_type' => [
-        'cable_whole' => 'Kabel (butun)',
-        'cable_piece' => "Kabel bo'lagi",
-        'aluminium' => 'Alyuminiy',
-        'lead' => "Qo'rg'oshin",
-        'copper' => 'Mis',
-        'scrap_metal' => 'Boshqa metall chiqindi',
-        'other' => 'Boshqa material',
     ],
     'material_unit' => [
         'm' => 'm',
@@ -170,11 +167,6 @@ return [
         'nonconformity' => 'Nomuvofiqlik',
         'note' => 'Izoh',
     ],
-    'metal' => [
-        'aluminium' => 'Alyuminiy',
-        'lead' => "Qo'rg'oshin",
-        'copper' => 'Mis',
-    ],
     'composition_source_type' => [
         'cable_passport' => 'Kabel pasporti',
         'brand_normative' => "Marka bo'yicha normativ ma'lumot",
@@ -198,6 +190,17 @@ return [
         'suspected' => "Gumon qilinayotgan o'g'irlik",
         'confirmed' => "Hujjat bilan tasdiqlangan o'g'irlik",
         'dismissed' => "O'g'irlik tasdiqlanmadi",
+    ],
+    'expense_status' => [
+        'draft' => 'Qoralama',
+        'in_review' => "Ko'rib chiqilmoqda",
+        'approved' => 'Tasdiqlangan',
+        'cancelled' => 'Bekor qilingan',
+    ],
+    'expense_allocation_method' => [
+        'direct' => "To'g'ridan-to'g'ri (bitta uchastka/kabel)",
+        'proportional' => 'Demontaj qilingan kabel-metrga mutanosib',
+        'manual' => "Qo'lda kiritilgan ulushlar",
     ],
     'incident_verification_status' => [
         'pending' => 'Tekshiruv kutilmoqda',

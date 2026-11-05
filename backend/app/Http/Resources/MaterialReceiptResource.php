@@ -41,7 +41,8 @@ class MaterialReceiptResource extends JsonResource
             'is_demo' => $this->is_demo,
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
                 'id' => $item->id,
-                'material_type' => $item->material_type->value,
+                'material_type_id' => $item->material_type_id,
+                'material_type' => $item->materialType ? ['id' => $item->materialType->id, 'code' => $item->materialType->code, 'name' => $item->materialType->name, 'unit' => $item->materialType->unit] : null,
                 'description' => $item->description,
                 'unit' => $item->unit->value,
                 'handed_over_quantity' => $item->handed_over_quantity,

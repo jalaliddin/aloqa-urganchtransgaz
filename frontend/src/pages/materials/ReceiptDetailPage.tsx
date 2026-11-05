@@ -24,7 +24,6 @@ export default function ReceiptDetailPage() {
   const { id } = useParams()
   const queryClient = useQueryClient()
   const { user } = useAuth()
-  const types = useEnum('material_type')
   const units = useEnum('material_unit')
   const txTypes = useEnum('warehouse_transaction_type')
   const [moving, setMoving] = useState<MaterialItem | null>(null)
@@ -137,7 +136,7 @@ export default function ReceiptDetailPage() {
                   <Table.Tr key={item.id}>
                     <Table.Td>
                       <Text size="sm" fw={500}>
-                        {types.label(item.material_type)}
+                        {item.material_type?.name ?? '—'}
                       </Text>
                       <Text size="xs" c="dimmed">
                         {[item.description, item.segment_code, item.storage_location].filter(Boolean).join(', ')}
@@ -191,7 +190,7 @@ export default function ReceiptDetailPage() {
                     <Table.Td>
                       {txTypes.label(tx.type)}
                       <Text size="xs" c="dimmed">
-                        {types.label(item.material_type)}
+                        {item.material_type?.name ?? '—'}
                       </Text>
                     </Table.Td>
                     <Table.Td ta="right">{formatQuantity(tx.quantity, units.label(item.unit))}</Table.Td>

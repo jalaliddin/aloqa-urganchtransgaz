@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Models\CableIncident;
+use App\Services\CableLengthService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,12 +35,20 @@ class CableIncidentResource extends JsonResource
                 'id' => $this->cableLine->id, 'registry_number' => $this->cableLine->registry_number, 'name' => $this->cableLine->name,
             ]),
             'cable_segment_id' => $this->cable_segment_id,
+            // One of the parallel cables of the segment, or null when it is not known which one
+            'parallel_cable_instance_id' => $this->parallel_cable_instance_id,
+            'cable_name' => $this->whenLoaded('cable', fn () => $this->cable?->displayName()),
             'segment' => $this->whenLoaded('segment', fn () => [
                 'id' => $this->segment->id,
                 'code' => $this->segment->code,
                 'name' => $this->segment->name,
                 'book_length_m' => $this->segment->bookLength(),
                 'has_geometry' => $this->segment->hasGeometry(),
+                'parallel_cable_count' => $this->segment->parallel_cable_count,
+                'physical_length_m' => app(CableLengthService::class)->physical($this->segment),
+                'cables' => $this->segment->relationLoaded('cables')
+                    ? $this->segment->cables->map(fn ($c) => ['id' => $c->id, 'name' => $c->displayName()])->values()
+                    : [],
             ]),
             // Type recorded with the incident (the line's type may change later)
             'cable_type' => $this->whenLoaded('cableType', fn () => $this->cableType ? [

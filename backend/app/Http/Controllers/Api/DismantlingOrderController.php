@@ -15,6 +15,7 @@ use App\Models\CableLine;
 use App\Models\DismantlingOrder;
 use App\Services\AuditLogger;
 use App\Services\DismantlingWorkflow;
+use App\Services\ExpenseService;
 use App\Services\MetalMassCalculator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class DismantlingOrderController extends Controller
 {
@@ -129,6 +129,8 @@ class DismantlingOrderController extends Controller
             'type' => ['required', Rule::enum(DismantlingEventType::class)->except([DismantlingEventType::StatusChange])],
             'occurred_at' => ['nullable', 'date', 'before_or_equal:now'],
             'cable_segment_id' => ['nullable', 'integer'],
+            // Which of the segment's parallel cables (required when the order holds several of them)
+            'parallel_cable_instance_id' => ['nullable', 'integer'],
             'extracted_length_m' => ['nullable', 'required_if:type,progress', 'numeric', 'gt:0', 'decimal:0,2'],
             'description' => ['nullable', 'required_unless:type,progress', 'string', 'max:5000'],
         ]);
@@ -138,23 +140,23 @@ class DismantlingOrderController extends Controller
         return new DismantlingOrderResource($this->loadDetails($dismantlingOrder->refresh()));
     }
 
-    /** Masses recovered according to the dismantling act (kg). Empty = unknown, 0 = none recovered. */
+    /**
+     * Quantities recovered according to the dismantling act, per material in its own unit.
+     * A material left out is unknown; 0 means none was recovered.
+     */
     public function actMasses(Request $request, DismantlingOrder $dismantlingOrder): DismantlingOrderResource
     {
         $this->authorize('recordEvent', $dismantlingOrder);
-        $metal = ['nullable', 'numeric', 'min:0', 'max:10000000', 'decimal:0,3'];
         $data = $request->validate([
-            'aluminium_kg' => $metal,
-            'lead_kg' => $metal,
-            'copper_kg' => $metal,
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.material_type_id' => ['required', 'integer', 'distinct', Rule::exists('material_types', 'id')->where('is_active', true)],
+            'items.*.quantity' => ['required', 'numeric', 'min:0', 'max:10000000', 'decimal:0,3'],
             'document_id' => ['required', 'integer'],
             'reason' => ['nullable', 'string', 'max:2000'],
         ], [
-            'document_id.required' => 'Massalar asosi bo\'lgan demontaj dalolatnomasini tanlang.',
+            'document_id.required' => 'Miqdorlar asosi bo\'lgan demontaj dalolatnomasini tanlang.',
+            'items.required' => "Kamida bitta material miqdorini kiriting (olinmagan bo'lsa 0).",
         ]);
-        if (($data['aluminium_kg'] ?? null) === null && ($data['lead_kg'] ?? null) === null && ($data['copper_kg'] ?? null) === null) {
-            throw ValidationException::withMessages(['aluminium_kg' => ["Kamida bitta metall massasini kiriting (olinmagan bo'lsa 0)."]]);
-        }
 
         $order = $this->workflow->recordActMasses($dismantlingOrder, $data, $request->user());
 
@@ -180,6 +182,9 @@ class DismantlingOrderController extends Controller
             'segments' => [$creating ? 'required' : 'sometimes', 'array', 'min:1', 'max:200'],
             'segments.*.id' => ['required', 'integer', 'distinct'],
             'segments.*.planned_length_m' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
+            // Some of the parallel cables only; omitted: every cable still in the ground
+            'segments.*.cable_ids' => ['nullable', 'array', 'min:1'],
+            'segments.*.cable_ids.*' => ['integer', 'distinct'],
             'work_plan_number' => ['nullable', 'string', 'max:64'],
             'order_number' => ['nullable', 'string', 'max:64'],
             'order_date' => ['nullable', 'date'],
@@ -195,12 +200,16 @@ class DismantlingOrderController extends Controller
     private function loadDetails(DismantlingOrder $order): DismantlingOrder
     {
         $order->load([
-            'organization:id,name,short_name', 'cableLine:id,registry_number,name', 'segments', 'workSupervisor:id,name',
-            'approvals.decider:id,name', 'approvals.revoker:id,name', 'events.user:id,name', 'events.segment:id,code',
-            'documents.uploader:id,name', 'materialReceipts', 'creator:id,name', 'actMassesRecordedBy:id,name',
+            'organization:id,name,short_name', 'cableLine:id,registry_number,name', 'segments', 'cables', 'workSupervisor:id,name',
+            'approvals.decider:id,name', 'approvals.revoker:id,name', 'events.user:id,name', 'events.segment:id,code', 'events.cable',
+            'documents.uploader:id,name', 'materialReceipts', 'creator:id,name', 'actMassesRecordedBy:id,name', 'actMaterials.materialType:id,code,name',
         ]);
 
         $order->setAttribute('metal_balance', app(MetalMassCalculator::class)->orderBalance($order));
+        // Expense totals are shown only to users allowed to see amounts; kept apart from metal values
+        if (request()->user()?->can('expenses.view')) {
+            $order->setAttribute('expenses_summary', app(ExpenseService::class)->summary($order));
+        }
 
         // What is still missing for each allowed next status (shown in the UI before the user tries)
         $order->setAttribute('checks', collect($order->status->allowedTransitions())->mapWithKeys(fn (DismantlingOrderStatus $target) => [

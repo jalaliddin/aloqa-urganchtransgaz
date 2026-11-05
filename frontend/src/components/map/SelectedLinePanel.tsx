@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { api } from '@/api/client'
 import type { CableLine } from '@/api/types'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { formatLength } from '@/lib/format'
+import { formatCableKm, formatLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 
 interface SelectedLinePanelProps {
@@ -62,6 +62,7 @@ export function SelectedLinePanel({ lineId, segmentId, onClose, onEditGeometry, 
               <Info label="Yotqizilgan" value={line.laid_year_label} />
               <Info label="Loyiha bo'yicha" value={formatLength(line.design_length_m)} />
               <Info label="Aniqlangan" value={formatLength(line.measured_length_m)} />
+              <Info label="Fizik kabel uzunligi" value={formatCableKm(line.physical_length_m)} />
             </SimpleGrid>
 
             <Divider label="Uchastkalar" labelPosition="left" />
@@ -88,7 +89,14 @@ export function SelectedLinePanel({ lineId, segmentId, onClose, onEditGeometry, 
                     )}
                   </Group>
                   <Text size="xs" c="dimmed">
-                    {[s.name, laying.label(s.laying_type), formatLength(s.measured_length_m ?? s.design_length_m)].filter(Boolean).join(', ')}
+                    {[
+                      s.name,
+                      laying.label(s.laying_type),
+                      formatLength(s.measured_length_m ?? s.design_length_m),
+                      s.parallel_cable_count > 1 ? `${s.parallel_cable_count} ta kabel` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                   </Text>
                   {s.complexity_flags.length > 0 && (
                     <Text size="xs" c="orange.8">

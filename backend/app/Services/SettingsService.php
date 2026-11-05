@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Cache;
 final class SettingsService
 {
     // Bump the suffix when the shape changes, so a deploy never serves an older cached shape
-    private const CACHE_KEY = 'settings.map.v2';
+    private const CACHE_KEY = 'settings.map.v3';
 
     /** @return array<string, mixed> */
     public function map(): array
@@ -29,6 +29,7 @@ final class SettingsService
                 'tile_url' => $stored['tile_url'] ?? config('aloqa.map.tile_url'),
                 'attribution' => $stored['attribution'] ?? config('aloqa.map.attribution'),
                 'max_zoom' => (int) ($stored['max_zoom'] ?? config('aloqa.map.max_zoom')),
+                'max_native_zoom' => (int) ($stored['max_native_zoom'] ?? config('aloqa.map.max_native_zoom')),
                 'default_center' => $stored['default_center'] ?? config('aloqa.map.default_center'),
                 'default_zoom' => (int) ($stored['default_zoom'] ?? config('aloqa.map.default_zoom')),
                 'satellite_url' => $optional('satellite_url'),

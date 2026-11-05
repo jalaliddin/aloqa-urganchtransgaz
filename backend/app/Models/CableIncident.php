@@ -26,7 +26,7 @@ class CableIncident extends Model
     use Auditable, BelongsToOrganization;
 
     protected $fillable = [
-        'number', 'organization_id', 'cable_line_id', 'cable_segment_id', 'cable_type_id', 'status', 'verification_status',
+        'number', 'organization_id', 'cable_line_id', 'cable_segment_id', 'parallel_cable_instance_id', 'cable_type_id', 'status', 'verification_status',
         'detected_on', 'start_point', 'end_point', 'length_m',
         'geometry', 'geometry_length_m', 'bbox_min_lat', 'bbox_min_lng', 'bbox_max_lat', 'bbox_max_lng',
         'geometry_source', 'geometry_source_note', 'description', 'responsible_user_id', 'verified_by', 'verified_at',
@@ -59,6 +59,12 @@ class CableIncident extends Model
     public function segment(): BelongsTo
     {
         return $this->belongsTo(CableSegment::class, 'cable_segment_id');
+    }
+
+    /** The one parallel cable the part belongs to (null: not specified / single-cable segment). */
+    public function cable(): BelongsTo
+    {
+        return $this->belongsTo(ParallelCableInstance::class, 'parallel_cable_instance_id');
     }
 
     public function cableType(): BelongsTo

@@ -10,13 +10,13 @@ use App\Enums\DismantlingOrderStatus;
 use App\Enums\DismantlingStatus;
 use App\Enums\DocumentType;
 use App\Enums\IncidentStatus;
-use App\Enums\Metal;
 use App\Enums\OrganizationType;
 use App\Enums\SegmentInspectionStatus;
 use App\Models\Alert;
 use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
+use App\Models\DismantlingActMaterial;
 use App\Models\DismantlingOrder;
 use App\Models\MaterialItem;
 use App\Models\MaterialReceipt;
@@ -58,6 +58,9 @@ final class DashboardService
                 'lines_count' => (clone $lines)->count(),
                 'segments_count' => (clone $segments)->count(),
                 'total_length_m' => $this->money((clone $lines)->sum('design_length_m')),
+                // Route metres (map) and cable metres (route × parallel cables) — two figures, never added together
+                'route_length_m' => $this->money((clone $segments)->sum(DB::raw('COALESCE(measured_length_m, design_length_m)'))),
+                'physical_length_m' => $this->money((clone $lines)->sum('physical_length_m')),
                 'inventoried_length_m' => $this->money((clone $segments)->where('inspection_status', SegmentInspectionStatus::Inspected->value)->sum('measured_length_m')),
                 'planned_dismantling_length_m' => $this->money($planned),
                 'dismantled_length_m' => $this->money($dismantled),
@@ -112,32 +115,37 @@ final class DashboardService
      */
     private function metals(User $user): array
     {
-        $segments = CableSegment::query()->visibleTo($user)->with('cableLine:id,cable_type_id,organization_id')->get();
+        $segments = CableSegment::query()->visibleTo($user)->with(['cables', 'cableLine:id,cable_type_id,organization_id'])->get();
         $theory = $this->calculator->summarise($segments)['totals'];
         $ids = $user->visibleOrganizationIds();
 
+        // Warehouse quantities in the material's own unit only (a metre of cable is not a kilogram)
         $warehouse = MaterialItem::query()
             ->join('material_receipts', 'material_receipts.id', '=', 'material_items.material_receipt_id')
+            ->join('material_types', 'material_types.id', '=', 'material_items.material_type_id')
             ->when($ids !== null, fn ($q) => $q->whereIn('material_receipts.organization_id', $ids))
-            ->where('material_items.unit', 'kg')
-            ->groupBy('material_items.material_type')
-            ->selectRaw('material_items.material_type as type, SUM(material_items.accepted_quantity) as kg')
-            ->pluck('kg', 'type');
+            ->whereColumn('material_items.unit', 'material_types.unit')
+            ->groupBy('material_items.material_type_id')
+            ->selectRaw('material_items.material_type_id as type, SUM(material_items.accepted_quantity) as quantity')
+            ->pluck('quantity', 'type');
 
-        $orders = DismantlingOrder::query()->visibleTo($user)->whereNotNull('act_masses_recorded_at');
+        $act = DismantlingActMaterial::query()
+            ->whereIn('dismantling_order_id', DismantlingOrder::query()->visibleTo($user)->whereNotNull('act_masses_recorded_at')->select('id'))
+            ->groupBy('material_type_id')
+            ->selectRaw('material_type_id as type, SUM(quantity) as quantity')
+            ->pluck('quantity', 'type');
 
-        $result = [];
-        foreach (Metal::cases() as $metal) {
-            $result[$metal->value] = [
-                'theoretical_kg' => $theory[$metal->value]['known_kg'],
-                'theoretical_complete' => $theory[$metal->value]['complete'],
-                'unknown_segments' => count($theory[$metal->value]['unknown_segments']),
-                'act_kg' => (string) Decimal::of((string) ((clone $orders)->sum($metal->actColumn()) ?: '0'), 3),
-                'warehouse_kg' => (string) Decimal::of((string) ($warehouse[$metal->materialType()->value] ?? '0'), 3),
-            ];
-        }
-
-        return $result;
+        return array_values(array_map(fn (array $t) => [
+            'material_type_id' => $t['material_type_id'],
+            'code' => $t['code'],
+            'name' => $t['name'],
+            'unit' => $t['unit'],
+            'theoretical' => $t['known'],
+            'theoretical_complete' => $t['complete'],
+            'unknown_segments' => count($t['unknown_segments']),
+            'act' => (string) Decimal::of((string) ($act[$t['material_type_id']] ?? '0'), 3),
+            'warehouse' => (string) Decimal::of((string) ($warehouse[$t['material_type_id']] ?? '0'), 3),
+        ], $theory));
     }
 
     /**
@@ -196,11 +204,12 @@ final class DashboardService
             ->keyBy('organization_id');
 
         $lines = $sum('cable_lines', 'design_length_m');
+        $physical = $sum('cable_lines', 'physical_length_m');
         $inventoried = $sum('cable_segments', 'measured_length_m', fn ($q) => $q->where('inspection_status', SegmentInspectionStatus::Inspected->value));
         $planned = $sum('dismantling_orders', 'planned_length_m', fn ($q) => $q->whereNotIn('status', array_map(fn ($s) => $s->value, self::PLAN_EXCLUDED)), false);
         $dismantled = $sum('dismantling_orders', 'actual_length_m', fn ($q) => $q->where('status', '!=', DismantlingOrderStatus::Cancelled->value), false);
 
-        return $organizations->map(function (Organization $org) use ($lines, $inventoried, $planned, $dismantled): array {
+        return $organizations->map(function (Organization $org) use ($lines, $physical, $inventoried, $planned, $dismantled): array {
             $total = (string) ($lines[$org->id]->total ?? '0');
             $inv = (string) ($inventoried[$org->id]->total ?? '0');
             $plan = (string) ($planned[$org->id]->total ?? '0');
@@ -212,6 +221,7 @@ final class DashboardService
                 'is_demo' => $org->is_demo,
                 'lines_count' => (int) ($lines[$org->id]->cnt ?? 0),
                 'total_length_m' => $this->money($total),
+                'physical_length_m' => $this->money($physical[$org->id]->total ?? '0'),
                 'inventoried_length_m' => $this->money($inv),
                 'planned_length_m' => $this->money($plan),
                 'dismantled_length_m' => $this->money($done),

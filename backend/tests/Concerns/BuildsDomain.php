@@ -12,6 +12,7 @@ use App\Enums\UsageStatus;
 use App\Models\CableLine;
 use App\Models\Document;
 use App\Models\Inspection;
+use App\Models\MaterialType;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\CableRegistryService;
@@ -94,6 +95,24 @@ trait BuildsDomain
     protected function pdfUpload(string $name = 'hujjat.pdf'): UploadedFile
     {
         return UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    }
+
+    /**
+     * Composition lines by material code, e.g. ['lead' => '1.2', 'aluminium' => null].
+     *
+     * @param  array<string, string|null>  $perMetre
+     * @return list<array{material_type_id: int, quantity_per_m: string|null}>
+     */
+    protected function compositionItems(array $perMetre): array
+    {
+        $ids = MaterialType::query()->pluck('id', 'code');
+
+        return collect($perMetre)->map(fn ($qty, $code) => ['material_type_id' => $ids[$code], 'quantity_per_m' => $qty])->values()->all();
+    }
+
+    protected function materialTypeId(string $code): int
+    {
+        return (int) MaterialType::query()->where('code', $code)->value('id');
     }
 
     protected function attachDocument(Model $attachable, DocumentType $type, User $by): Document

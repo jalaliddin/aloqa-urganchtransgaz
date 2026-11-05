@@ -14,6 +14,7 @@ use App\Models\CableMetalComposition;
 use App\Models\DismantlingOrder;
 use App\Models\InspectionItem;
 use App\Models\MetalMassCalculation;
+use App\Models\ParallelCableInstance;
 use App\Services\CableRegistryService;
 use App\Services\MetalMassCalculator;
 use Illuminate\Http\JsonResponse;
@@ -137,12 +138,14 @@ class CableLineController extends Controller
     {
         $this->authorize('view', $cableLine);
         $segmentIds = $cableLine->segments()->pluck('id');
+        $cableIds = ParallelCableInstance::query()->whereIn('cable_segment_id', $segmentIds)->pluck('id');
 
         $versions = CableMetalComposition::query()
-            ->with(['scope', 'enteredBy:id,name', 'decidedBy:id,name', 'document:id,title'])
+            ->with(['scope', 'items.materialType:id,code,name', 'enteredBy:id,name', 'decidedBy:id,name', 'document:id,title'])
             ->where(fn ($q) => $q
                 ->where(fn ($w) => $w->where('scope_type', 'cable_line')->where('scope_id', $cableLine->id))
                 ->orWhere(fn ($w) => $w->where('scope_type', 'cable_segment')->whereIn('scope_id', $segmentIds))
+                ->orWhere(fn ($w) => $w->where('scope_type', 'parallel_cable')->whereIn('scope_id', $cableIds))
                 ->when($cableLine->cable_type_id, fn ($o) => $o->orWhere(fn ($w) => $w->where('scope_type', 'cable_type')->where('scope_id', $cableLine->cable_type_id))))
             ->latest('id')
             ->get();
@@ -158,6 +161,7 @@ class CableLineController extends Controller
         return response()->json(['data' => [
             'cable_type' => $cableLine->cableType ? ['id' => $cableLine->cableType->id, 'name' => $cableLine->cableType->name, 'code' => $cableLine->cableType->code] : null,
             ...$calculator->forLine($cableLine),
+            'materials' => $calculator->materials()->map(fn ($m) => ['id' => $m->id, 'code' => $m->code, 'name' => $m->name, 'unit' => $m->unit])->values(),
             'versions' => CableMetalCompositionResource::collection($versions)->resolve(),
             'history' => $history->map(fn (MetalMassCalculation $c) => [
                 'id' => $c->id,
@@ -165,9 +169,7 @@ class CableLineController extends Controller
                 'trigger' => $c->trigger->value,
                 'composition_id' => $c->composition_id,
                 'length_m' => $c->length_m,
-                'aluminium_kg' => $c->aluminium_kg,
-                'lead_kg' => $c->lead_kg,
-                'copper_kg' => $c->copper_kg,
+                'materials' => $c->materials ?? [],
                 'is_complete' => $c->is_complete,
                 'details' => $c->details,
                 'calculated_by' => $c->calculatedBy?->name,
@@ -183,7 +185,7 @@ class CableLineController extends Controller
     {
         return $line->load([
             'organization:id,name,short_name', 'balanceHolder:id,name,short_name', 'gasPipelineAsset:id,code,name',
-            'cableType:id,code,name,brand,is_active', 'segments', 'creator:id,name', 'updater:id,name',
+            'cableType:id,code,name,brand,is_active', 'segments.cables.cableType:id,name', 'creator:id,name', 'updater:id,name',
         ])->loadCount('segments');
     }
 

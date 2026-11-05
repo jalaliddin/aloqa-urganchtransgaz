@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\CableLengthService;
 use App\Services\MetalMassCalculator;
 use Tests\TestCase;
 
@@ -12,7 +13,7 @@ class MetalMassCalculatorTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->calculator = new MetalMassCalculator;
+        $this->calculator = new MetalMassCalculator(new CableLengthService);
     }
 
     public function test_mass_uses_exact_decimals(): void
@@ -29,13 +30,13 @@ class MetalMassCalculatorTest extends TestCase
         $this->assertNull($this->calculator->mass('100', null));
     }
 
-    public function test_difference_in_kg_and_percent_with_tolerance(): void
+    public function test_difference_in_quantity_and_percent_with_tolerance(): void
     {
-        $this->assertSame(['kg' => '-10.000', 'percent' => -2.5, 'exceeds' => false], $this->calculator->difference('390', '400', 3));
-        $this->assertSame(['kg' => '-20.000', 'percent' => -5.0, 'exceeds' => true], $this->calculator->difference('380', '400', 3));
-        $this->assertSame(['kg' => null, 'percent' => null, 'exceeds' => null], $this->calculator->difference(null, '400', 3));
+        $this->assertSame(['value' => '-10.000', 'percent' => -2.5, 'exceeds' => false], $this->calculator->difference('390', '400', 3));
+        $this->assertSame(['value' => '-20.000', 'percent' => -5.0, 'exceeds' => true], $this->calculator->difference('380', '400', 3));
+        $this->assertSame(['value' => null, 'percent' => null, 'exceeds' => null], $this->calculator->difference(null, '400', 3));
         // Reference 0: any mass is a difference, percent is undefined
-        $this->assertSame(['kg' => '5.000', 'percent' => null, 'exceeds' => true], $this->calculator->difference('5', '0', 3));
-        $this->assertSame(['kg' => '0.000', 'percent' => null, 'exceeds' => false], $this->calculator->difference('0', '0', 3));
+        $this->assertSame(['value' => '5.000', 'percent' => null, 'exceeds' => true], $this->calculator->difference('5', '0', 3));
+        $this->assertSame(['value' => '0.000', 'percent' => null, 'exceeds' => false], $this->calculator->difference('0', '0', 3));
     }
 }

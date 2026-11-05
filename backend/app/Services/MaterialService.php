@@ -8,9 +8,7 @@ use App\Enums\AlertType;
 use App\Enums\DismantlingEventType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\MaterialReceiptStatus;
-use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
-use App\Enums\Metal;
 use App\Enums\WarehouseTransactionStatus;
 use App\Enums\WarehouseTransactionType;
 use App\Exceptions\BusinessRuleException;
@@ -66,7 +64,7 @@ final class MaterialService
 
             foreach ($data['items'] as $itemData) {
                 $item = $receipt->items()->create(Arr::only($itemData, [
-                    'cable_segment_id', 'material_type', 'description', 'unit', 'handed_over_quantity', 'accepted_quantity',
+                    'cable_segment_id', 'material_type_id', 'description', 'unit', 'handed_over_quantity', 'accepted_quantity',
                     'measured_on', 'storage_location', 'notes',
                 ]));
 
@@ -118,7 +116,7 @@ final class MaterialService
                     'item_id' => $item->id,
                     'message' => sprintf(
                         '%s: topshirilgan %s %s, qabul qilingan %s %s.',
-                        $item->material_type->label(), Format::number($item->handed_over_quantity, 3), $item->unit->label(), Format::number($item->accepted_quantity, 3), $item->unit->label(),
+                        $item->materialType->name, Format::number($item->handed_over_quantity, 3), $item->unit->label(), Format::number($item->accepted_quantity, 3), $item->unit->label(),
                     ),
                     'expected' => (string) $item->handed_over_quantity,
                     'actual' => (string) $item->accepted_quantity,
@@ -141,21 +139,21 @@ final class MaterialService
             }
         }
 
-        // Non-ferrous metals: warehouse mass (all receipts of the order) vs. the dismantling act
+        // Composition materials: warehouse quantity (all receipts of the order) vs. the dismantling act
         $balance = app(MetalMassCalculator::class)->orderBalance($order);
-        foreach (Metal::cases() as $metal) {
-            $row = $balance['metals'][$metal->value];
+        foreach ($balance['materials'] as $code => $row) {
             if ($row['warehouse_vs_act']['exceeds'] === true) {
                 $result[] = [
                     'kind' => 'metal',
-                    'metal' => $metal->value,
+                    'metal' => $code,
                     'message' => sprintf(
-                        "%s: dalolatnoma bo'yicha %s kg, omborga qabul qilingan %s kg (farq %s kg).",
-                        $metal->label(), Format::number($row['act_kg'], 3), Format::number($row['warehouse_kg'], 3), Format::number($row['warehouse_vs_act']['kg'], 3),
+                        "%s: dalolatnoma bo'yicha %s %s, omborga qabul qilingan %s %s (farq %s %s).",
+                        $row['name'], Format::number($row['act'], 3), $row['unit'], Format::number($row['warehouse'], 3), $row['unit'],
+                        Format::number($row['warehouse_vs_act']['value'], 3), $row['unit'],
                     ),
-                    'expected' => $row['act_kg'],
-                    'actual' => $row['warehouse_kg'],
-                    'difference' => $row['warehouse_vs_act']['kg'],
+                    'expected' => $row['act'],
+                    'actual' => $row['warehouse'],
+                    'difference' => $row['warehouse_vs_act']['value'],
                 ];
             }
         }
@@ -168,7 +166,7 @@ final class MaterialService
         return Decimal::sum(
             MaterialItem::query()
                 ->whereHas('receipt', fn ($q) => $q->where('dismantling_order_id', $order->id))
-                ->whereIn('material_type', [MaterialType::CableWhole->value, MaterialType::CablePiece->value])
+                ->whereHas('materialType', fn ($q) => $q->where('category', 'cable'))
                 ->where('unit', MaterialUnit::M->value)
                 ->pluck('accepted_quantity'),
         );

@@ -22,7 +22,7 @@ class CableTypeController extends Controller
         $this->authorize('viewAny', CableType::class);
 
         $types = CableType::query()
-            ->with(['currentComposition.enteredBy:id,name', 'currentComposition.decidedBy:id,name', 'currentComposition.document:id,title'])
+            ->with(['currentComposition.items.materialType:id,code,name', 'currentComposition.enteredBy:id,name', 'currentComposition.decidedBy:id,name', 'currentComposition.document:id,title'])
             ->withCount(['compositions as pending_count' => fn ($q) => $q->where('status', CompositionStatus::Pending->value)])
             ->when($request->boolean('active_only'), fn ($q) => $q->where('is_active', true))
             ->orderBy('name')
@@ -44,7 +44,7 @@ class CableTypeController extends Controller
         $this->authorize('view', $cableType);
 
         return new CableTypeResource($cableType->load([
-            'currentComposition', 'compositions.enteredBy:id,name', 'compositions.decidedBy:id,name', 'compositions.document:id,title',
+            'currentComposition.items.materialType:id,code,name', 'compositions.items.materialType:id,code,name', 'compositions.enteredBy:id,name', 'compositions.decidedBy:id,name', 'compositions.document:id,title',
         ]));
     }
 

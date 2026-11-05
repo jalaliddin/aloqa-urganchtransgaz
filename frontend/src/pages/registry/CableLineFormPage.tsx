@@ -20,6 +20,7 @@ interface SegmentDraft {
   location_description: string
   laying_type: string
   design_length_m: number | ''
+  parallel_cable_count: number
 }
 
 const emptyNumber = '' as number | ''
@@ -275,7 +276,9 @@ export default function CableLineFormPage() {
                   variant="light"
                   size="xs"
                   leftSection={<IconPlus size={14} />}
-                  onClick={() => form.insertListItem('segments', { name: `${form.values.segments.length + 1}-uchastka`, location_description: '', laying_type: 'underground', design_length_m: '' })}
+                  onClick={() =>
+                    form.insertListItem('segments', { name: `${form.values.segments.length + 1}-uchastka`, location_description: '', laying_type: 'underground', design_length_m: '', parallel_cable_count: 1 })
+                  }
                 >
                   Uchastka qo'shish
                 </Button>
@@ -291,7 +294,17 @@ export default function CableLineFormPage() {
                       <TextInput label={index === 0 ? 'Nomi' : undefined} aria-label="Uchastka nomi" w={180} {...form.getInputProps(`segments.${index}.name`)} />
                       <TextInput label={index === 0 ? 'Joylashuv' : undefined} aria-label="Joylashuv" style={{ flex: 1, minWidth: 180 }} {...form.getInputProps(`segments.${index}.location_description`)} />
                       <Select label={index === 0 ? 'Yotqizish turi' : undefined} aria-label="Yotqizish turi" w={200} data={laying.selectData} allowDeselect={false} {...form.getInputProps(`segments.${index}.laying_type`)} />
-                      <NumberInput label={index === 0 ? 'Uzunlik, m' : undefined} aria-label="Uzunlik, m" w={130} min={0} decimalScale={2} {...form.getInputProps(`segments.${index}.design_length_m`)} />
+                      <NumberInput label={index === 0 ? 'Trassa, m' : undefined} aria-label="Trassa uzunligi, m" w={130} min={0} decimalScale={2} {...form.getInputProps(`segments.${index}.design_length_m`)} />
+                      <NumberInput
+                        label={index === 0 ? 'Kabellar' : undefined}
+                        aria-label="Parallel kabellar soni"
+                        w={96}
+                        min={1}
+                        max={50}
+                        allowDecimal={false}
+                        allowNegative={false}
+                        {...form.getInputProps(`segments.${index}.parallel_cable_count`)}
+                      />
                       <Tooltip label="Olib tashlash">
                         <ActionIcon variant="subtle" color="red" size="lg" onClick={() => form.removeListItem('segments', index)} aria-label="Uchastkani olib tashlash">
                           <IconTrash size={16} />

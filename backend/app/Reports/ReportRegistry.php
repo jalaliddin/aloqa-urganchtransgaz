@@ -21,6 +21,7 @@ final class ReportRegistry
         LeftInPlaceReport::class,
         IncidentsReport::class,
         IncidentMetalReport::class,
+        DismantlingCostsReport::class,
     ];
 
     /** @return list<Report> */

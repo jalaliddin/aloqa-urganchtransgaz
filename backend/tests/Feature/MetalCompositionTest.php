@@ -19,7 +19,7 @@ use App\Services\DismantlingWorkflow;
 use App\Services\MetalCompositionService;
 use Illuminate\Database\Eloquent\Model;
 
-/** Non-ferrous metal content (kg/m), theoretical masses and the three-way metal balance (spec 4.2, 4.6, 8, 11). */
+/** Material content per metre, theoretical quantities and the three-way balance (spec 4.2, 4.6, 8, 11; v3 dynamic materials). */
 class MetalCompositionTest extends FeatureTestCase
 {
     private Organization $org;
@@ -41,11 +41,11 @@ class MetalCompositionTest extends FeatureTestCase
         return CableType::query()->create(['code' => 'T-'.uniqid(), 'name' => 'TEST MKSB 4x4x1.2', 'is_demo' => true]);
     }
 
-    /** @param array<string, ?string> $kg */
-    private function approved(Model $scope, array $kg): CableMetalComposition
+    /** @param array<string, ?string> $perMetre quantity per metre by material code */
+    private function approved(Model $scope, array $perMetre): CableMetalComposition
     {
         $service = app(MetalCompositionService::class);
-        $composition = $service->submit($scope, [...$kg, 'source_type' => 'brand_normative', 'source_reference' => 'TEST normativ'], $this->at);
+        $composition = $service->submit($scope, ['items' => $this->compositionItems($perMetre), 'source_type' => 'brand_normative', 'source_reference' => 'TEST normativ'], $this->at);
 
         return $service->approve($composition, $this->approver, null);
     }
@@ -57,14 +57,13 @@ class MetalCompositionTest extends FeatureTestCase
         return $this->line($this->org, $this->at, $rows, ['cable_type_id' => $type->id]);
     }
 
-    private function payload(Model $scope, array $overrides = []): array
+    /** @param array<string, ?string> $perMetre */
+    private function payload(Model $scope, array $overrides = [], array $perMetre = ['aluminium' => '0.4215', 'lead' => null, 'copper' => '0']): array
     {
         return [
             'scope_type' => $scope->getMorphClass(),
             'scope_id' => $scope->getKey(),
-            'aluminium_kg_per_m' => '0.4215',
-            'lead_kg_per_m' => null,
-            'copper_kg_per_m' => '0',
+            'items' => $this->compositionItems($perMetre),
             'source_type' => 'cable_passport',
             'source_reference' => 'Kabel pasporti № 17',
             ...$overrides,
@@ -76,16 +75,20 @@ class MetalCompositionTest extends FeatureTestCase
         $type = $this->type();
         $this->login($this->at);
 
-        $this->postJson('/api/metal-compositions', $this->payload($type, ['aluminium_kg_per_m' => '-0.1']))
-            ->assertStatus(422)->assertJsonValidationErrors('aluminium_kg_per_m');
-        $this->postJson('/api/metal-compositions', $this->payload($type, ['aluminium_kg_per_m' => '0.1234567']))
-            ->assertStatus(422)->assertJsonValidationErrors('aluminium_kg_per_m');
-        $this->postJson('/api/metal-compositions', $this->payload($type, ['copper_kg_per_m' => '250']))
-            ->assertStatus(422)->assertJsonValidationErrors('copper_kg_per_m');
-        $this->postJson('/api/metal-compositions', $this->payload($type, ['copper_kg_per_m' => 'abc']))
-            ->assertStatus(422)->assertJsonValidationErrors('copper_kg_per_m');
-        $this->postJson('/api/metal-compositions', $this->payload($type, ['aluminium_kg_per_m' => null, 'copper_kg_per_m' => '']))
-            ->assertStatus(422)->assertJsonValidationErrors('aluminium_kg_per_m');
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['aluminium' => '-0.1']))
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.quantity_per_m');
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['aluminium' => '0.1234567']))
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.quantity_per_m');
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['copper' => '1250']))
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.quantity_per_m');
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['copper' => 'abc']))
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.quantity_per_m');
+        // A type-level version with nothing but unknowns says nothing
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['aluminium' => null, 'copper' => null]))
+            ->assertStatus(422)->assertJsonValidationErrors('items');
+        // Warehouse-only types (cable, scrap) are not part of a composition
+        $this->postJson('/api/metal-compositions', $this->payload($type, [], ['scrap_metal' => '1']))
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.material_type_id');
         $this->postJson('/api/metal-compositions', $this->payload($type, ['source_reference' => '']))
             ->assertStatus(422)->assertJsonValidationErrors('source_reference');
         $this->postJson('/api/metal-compositions', $this->payload($type, ['source_type' => 'supporting_document']))
@@ -93,11 +96,13 @@ class MetalCompositionTest extends FeatureTestCase
 
         // Four decimals are accepted; an empty field stays NULL ("unknown") and 0 stays 0
         $response = $this->postJson('/api/metal-compositions', $this->payload($type))->assertCreated()
-            ->assertJsonPath('data.status', 'pending')
-            ->assertJsonPath('data.aluminium_kg_per_m', '0.421500')
-            ->assertJsonPath('data.lead_kg_per_m', null)
-            ->assertJsonPath('data.copper_kg_per_m', '0.000000');
-        $this->assertNull(CableMetalComposition::query()->find($response->json('data.id'))->lead_kg_per_m);
+            ->assertJsonPath('data.status', 'pending');
+        $items = collect($response->json('data.items'))->keyBy('code');
+        $this->assertSame('0.421500', $items['aluminium']['quantity_per_m']);
+        $this->assertSame('kg', $items['aluminium']['unit']);
+        $this->assertNull($items['lead']['quantity_per_m']);
+        $this->assertSame('0.000000', $items['copper']['quantity_per_m']);
+        $this->assertNull(CableMetalComposition::query()->find($response->json('data.id'))->itemFor($this->materialTypeId('lead'))->quantity_per_m);
     }
 
     public function test_source_document_must_belong_to_the_record(): void
@@ -116,18 +121,18 @@ class MetalCompositionTest extends FeatureTestCase
     public function test_theoretical_mass_is_length_times_kg_per_metre(): void
     {
         $type = $this->type();
-        $this->approved($type, ['aluminium_kg_per_m' => '0.4215', 'lead_kg_per_m' => '1.85', 'copper_kg_per_m' => '0']);
+        $this->approved($type, ['aluminium' => '0.4215', 'lead' => '1.85', 'copper' => '0']);
         $line = $this->lineOfType($type, '1234.56', 2);
         $this->login($this->at);
 
         $data = $this->getJson("/api/cable-lines/{$line->id}/metal-content")->assertOk()->json('data');
 
         // 1234.56 m × 0.4215 kg/m = 520.36704 kg → 520.367; exact decimal maths, no float drift
-        $this->assertSame('520.367', $data['segments'][0]['metals']['aluminium']['theoretical_kg']);
-        $this->assertSame('2283.936', $data['segments'][0]['metals']['lead']['theoretical_kg']);
-        $this->assertSame('0.000', $data['segments'][0]['metals']['copper']['theoretical_kg']);
-        $this->assertSame('cable_type', $data['segments'][0]['scope']);
-        $this->assertSame('1040.734', $data['totals']['aluminium']['known_kg']);
+        $this->assertSame('520.367', $data['segments'][0]['materials']['aluminium']['theoretical']);
+        $this->assertSame('2283.936', $data['segments'][0]['materials']['lead']['theoretical']);
+        $this->assertSame('0.000', $data['segments'][0]['materials']['copper']['theoretical']);
+        $this->assertSame('cable_type', $data['segments'][0]['materials']['aluminium']['scope']);
+        $this->assertSame('1040.734', $data['totals']['aluminium']['known']);
         $this->assertTrue($data['totals']['aluminium']['complete']);
         $this->assertTrue($data['complete']);
     }
@@ -135,61 +140,64 @@ class MetalCompositionTest extends FeatureTestCase
     public function test_unknown_values_are_never_treated_as_zero(): void
     {
         $type = $this->type();
-        $this->approved($type, ['aluminium_kg_per_m' => null, 'lead_kg_per_m' => '1.2', 'copper_kg_per_m' => '0']);
+        $this->approved($type, ['aluminium' => null, 'lead' => '1.2', 'copper' => '0']);
         $line = $this->lineOfType($type, '1000');
         $withoutType = $this->line($this->org, $this->at);
         $this->login($this->at);
 
         $data = $this->getJson("/api/cable-lines/{$line->id}/metal-content")->json('data');
-        $aluminium = $data['segments'][0]['metals']['aluminium'];
-        $this->assertNull($aluminium['kg_per_m']);
-        $this->assertNull($aluminium['theoretical_kg']);
+        $aluminium = $data['segments'][0]['materials']['aluminium'];
+        $this->assertNull($aluminium['quantity_per_m']);
+        $this->assertNull($aluminium['theoretical']);
         $this->assertFalse($aluminium['known']);
         $this->assertFalse($data['totals']['aluminium']['complete']);
         $this->assertFalse($data['complete']);
         // Copper 0 is a verified zero, not unknown
-        $this->assertSame('0.000', $data['segments'][0]['metals']['copper']['theoretical_kg']);
-        $this->assertTrue($data['segments'][0]['metals']['copper']['known']);
+        $this->assertSame('0.000', $data['segments'][0]['materials']['copper']['theoretical']);
+        $this->assertTrue($data['segments'][0]['materials']['copper']['known']);
 
         $none = $this->getJson("/api/cable-lines/{$withoutType->id}/metal-content")->json('data');
-        $this->assertNull($none['segments'][0]['composition_id']);
+        $this->assertNull($none['segments'][0]['materials']['lead']['composition_id']);
         $this->assertFalse($none['totals']['lead']['complete']);
 
         // Reports show "unknown" instead of a misleading partial figure
         $this->login($this->user('auditor'));
         $rows = collect($this->getJson('/api/reports/metal_content')->assertOk()->json('data'))->keyBy('registry_number');
-        $this->assertNull($rows[$line->registry_number]['aluminium_kg']);
-        $this->assertSame('1200.000', $rows[$line->registry_number]['lead_kg']);
+        $this->assertNull($rows[$line->registry_number]['m_aluminium']);
+        $this->assertSame('1200.000', $rows[$line->registry_number]['m_lead']);
         $this->assertFalse($rows[$line->registry_number]['complete']);
     }
 
     public function test_line_and_segment_values_override_the_type_only_after_approval(): void
     {
         $type = $this->type();
-        $this->approved($type, ['aluminium_kg_per_m' => '0.4', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5']);
+        $this->approved($type, ['aluminium' => '0.4', 'lead' => '0', 'copper' => '0.5']);
         $line = $this->lineOfType($type, '100', 2);
         [$first, $second] = $line->segments()->orderBy('sequence')->get()->all();
-        $this->approved($line, ['aluminium_kg_per_m' => '0.45', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5']);
+        // The line restates aluminium only: lead and copper are still inherited from the type
+        $this->approved($line, ['aluminium' => '0.45']);
 
         $service = app(MetalCompositionService::class);
-        $pending = $service->submit($second, ['aluminium_kg_per_m' => '0.6', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5', 'source_type' => 'measurement', 'source_reference' => 'TEST'], $this->at);
+        $pending = $service->submit($second, ['items' => $this->compositionItems(['aluminium' => '0.6']), 'source_type' => 'measurement', 'source_reference' => 'TEST'], $this->at);
         $this->login($this->at);
 
         $rows = collect($this->getJson("/api/cable-lines/{$line->id}/metal-content")->json('data.segments'))->keyBy('code');
-        $this->assertSame('cable_line', $rows[$first->code]['scope']);
-        $this->assertSame('45.000', $rows[$first->code]['metals']['aluminium']['theoretical_kg']);
-        $this->assertSame('cable_line', $rows[$second->code]['scope'], 'pending segment value must not apply yet');
+        $this->assertSame('cable_line', $rows[$first->code]['materials']['aluminium']['scope']);
+        $this->assertSame('cable_type', $rows[$first->code]['materials']['copper']['scope']);
+        $this->assertSame('45.000', $rows[$first->code]['materials']['aluminium']['theoretical']);
+        $this->assertSame('50.000', $rows[$first->code]['materials']['copper']['theoretical']);
+        $this->assertSame('cable_line', $rows[$second->code]['materials']['aluminium']['scope'], 'pending segment value must not apply yet');
 
         $service->approve($pending, $this->approver, 'Tortish natijasi tasdiqlandi');
         $rows = collect($this->getJson("/api/cable-lines/{$line->id}/metal-content")->json('data.segments'))->keyBy('code');
-        $this->assertSame('cable_segment', $rows[$second->code]['scope']);
-        $this->assertSame('60.000', $rows[$second->code]['metals']['aluminium']['theoretical_kg']);
+        $this->assertSame('cable_segment', $rows[$second->code]['materials']['aluminium']['scope']);
+        $this->assertSame('60.000', $rows[$second->code]['materials']['aluminium']['theoretical']);
     }
 
     public function test_approval_needs_a_second_person_and_keeps_previous_versions(): void
     {
         $type = $this->type();
-        $first = $this->approved($type, ['aluminium_kg_per_m' => '0.4', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5']);
+        $first = $this->approved($type, ['aluminium' => '0.4', 'lead' => '0', 'copper' => '0.5']);
         $this->at->givePermissionTo('metal_composition.approve');
         $this->login($this->at->fresh());
 
@@ -206,7 +214,7 @@ class MetalCompositionTest extends FeatureTestCase
         $first->refresh();
         $this->assertSame('superseded', $first->status->value);
         $this->assertSame($id, $first->superseded_by_id);
-        $this->assertSame('0.400000', $first->aluminium_kg_per_m, 'old values are never overwritten');
+        $this->assertSame('0.400000', (string) $first->itemFor($this->materialTypeId('aluminium'))->quantity_per_m, 'old values are never overwritten');
         $this->assertTrue(AuditLog::query()->where('event', 'composition_approved')->where('auditable_id', $id)->where('reason', 'Pasport bilan solishtirildi')->exists());
         $this->getJson("/api/metal-compositions?scope_type=cable_type&scope_id={$type->id}")->assertOk()->assertJsonCount(2, 'data');
     }
@@ -216,23 +224,30 @@ class MetalCompositionTest extends FeatureTestCase
         $type = $this->type();
         $line = $this->lineOfType($type, '1000');
         $segment = $line->segments()->first();
-        $this->approved($type, ['aluminium_kg_per_m' => '0.5', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.25']);
+        $this->approved($type, ['aluminium' => '0.5', 'lead' => '0', 'copper' => '0.25']);
 
         $first = MetalMassCalculation::query()->where('subject_id', $segment->id)->sole();
         $this->assertSame('composition_approved', $first->trigger->value);
-        $this->assertSame('500.000', $first->aluminium_kg);
+        $this->assertSame('500.000', $first->materials['aluminium']['theoretical']);
 
         $this->login($this->at);
         $this->putJson("/api/cable-segments/{$segment->id}", ['design_length_m' => '1200'])->assertOk();
 
         $history = MetalMassCalculation::query()->where('subject_id', $segment->id)->orderBy('id')->get();
         $this->assertCount(2, $history);
-        $this->assertSame('500.000', $history[0]->aluminium_kg, 'earlier result is preserved');
+        $this->assertSame('500.000', $history[0]->materials['aluminium']['theoretical'], 'earlier result is preserved');
         $this->assertSame('length_changed', $history[1]->trigger->value);
-        $this->assertSame('600.000', $history[1]->aluminium_kg);
+        $this->assertSame('600.000', $history[1]->materials['aluminium']['theoretical']);
         $this->assertSame('1000.00', $history[1]->details['previous']['design_length_m']);
 
-        $this->getJson("/api/cable-lines/{$line->id}/metal-content")->assertJsonCount(2, 'data.history');
+        // A second cable in the trench doubles the physical length and the theoretical quantity
+        $this->putJson("/api/cable-segments/{$segment->id}", ['parallel_cable_count' => 2])->assertOk();
+        $latest = MetalMassCalculation::query()->where('subject_id', $segment->id)->latest('id')->first();
+        $this->assertSame('2400.00', (string) $latest->length_m);
+        $this->assertSame('1200.000', $latest->materials['aluminium']['theoretical']);
+        $this->assertSame(1, $latest->details['previous']['parallel_cable_count']);
+
+        $this->getJson("/api/cable-lines/{$line->id}/metal-content")->assertJsonCount(3, 'data.history');
     }
 
     public function test_override_for_another_organisation_is_refused(): void
@@ -273,35 +288,40 @@ class MetalCompositionTest extends FeatureTestCase
     public function test_theoretical_act_and_warehouse_masses_are_three_separate_figures(): void
     {
         $type = $this->type();
-        $this->approved($type, ['aluminium_kg_per_m' => '0.4', 'lead_kg_per_m' => null, 'copper_kg_per_m' => '0.5']);
+        $this->approved($type, ['aluminium' => '0.4', 'lead' => null, 'copper' => '0.5']);
         $order = $this->completedOrder($type, '1000.00');
-        $act = $order->documents()->where('type', 'dismantling_act')->first();
+        [$al, $pb, $cu] = [$this->materialTypeId('aluminium'), $this->materialTypeId('lead'), $this->materialTypeId('copper')];
+        $act = fn (string $alKg) => ['items' => [
+            ['material_type_id' => $al, 'quantity' => $alKg], ['material_type_id' => $pb, 'quantity' => '0'], ['material_type_id' => $cu, 'quantity' => '480'],
+        ]];
+        $actDocument = $order->documents()->where('type', 'dismantling_act')->first();
         $this->login($this->user('mgqb_manager', $this->org));
 
         // Before anything is recorded: theory known (lead unknown), act and warehouse unknown
-        $balance = $this->getJson("/api/dismantling-orders/{$order->id}")->assertOk()->json('data.metal_balance.metals');
-        $this->assertSame('400.000', $balance['aluminium']['theoretical_kg']);
-        $this->assertNull($balance['lead']['theoretical_kg']);
-        $this->assertNull($balance['aluminium']['act_kg']);
-        $this->assertNull($balance['aluminium']['warehouse_kg']);
+        $balance = $this->getJson("/api/dismantling-orders/{$order->id}")->assertOk()->json('data.metal_balance.materials');
+        $this->assertSame('400.000', $balance['aluminium']['theoretical']);
+        $this->assertNull($balance['lead']['theoretical']);
+        $this->assertNull($balance['aluminium']['act']);
+        $this->assertNull($balance['aluminium']['warehouse']);
 
-        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", ['aluminium_kg' => '390', 'copper_kg' => '480'])
+        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", $act('390'))
             ->assertStatus(422)->assertJsonValidationErrors('document_id');
-        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", ['aluminium_kg' => '390', 'lead_kg' => '0', 'copper_kg' => '480', 'document_id' => $act->id])
+        $response = $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", [...$act('390'), 'document_id' => $actDocument->id])
             ->assertOk()
-            ->assertJsonPath('data.act_masses.aluminium_kg', '390.000')
-            ->assertJsonPath('data.metal_balance.metals.aluminium.theoretical_kg', '400.000')
-            ->assertJsonPath('data.metal_balance.metals.aluminium.act_vs_theoretical.kg', '-10.000')
-            ->assertJsonPath('data.metal_balance.metals.aluminium.act_vs_theoretical.percent', -2.5)
-            ->assertJsonPath('data.metal_balance.metals.copper.act_vs_theoretical.exceeds', true);
+            ->assertJsonPath('data.metal_balance.materials.aluminium.theoretical', '400.000')
+            ->assertJsonPath('data.metal_balance.materials.aluminium.act', '390.000')
+            ->assertJsonPath('data.metal_balance.materials.aluminium.act_vs_theoretical.value', '-10.000')
+            ->assertJsonPath('data.metal_balance.materials.aluminium.act_vs_theoretical.percent', -2.5)
+            ->assertJsonPath('data.metal_balance.materials.copper.act_vs_theoretical.exceeds', true);
+        $this->assertSame('390.000', collect($response->json('data.act_masses.items'))->firstWhere('code', 'aluminium')['quantity']);
         $this->assertTrue(Alert::query()->where('type', AlertType::MetalDiscrepancy->value)->where('fingerprint', 'like', '%copper:act_vs_theoretical')->exists());
 
         // A correction needs a reason and stays in the audit trail
-        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", ['aluminium_kg' => '395', 'lead_kg' => '0', 'copper_kg' => '480', 'document_id' => $act->id])
+        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", [...$act('395'), 'document_id' => $actDocument->id])
             ->assertStatus(422)->assertJsonValidationErrors('reason');
-        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", ['aluminium_kg' => '395', 'lead_kg' => '0', 'copper_kg' => '480', 'document_id' => $act->id, 'reason' => 'Tarozi qayta tekshirildi'])->assertOk();
+        $this->putJson("/api/dismantling-orders/{$order->id}/act-masses", [...$act('395'), 'document_id' => $actDocument->id, 'reason' => 'Tarozi qayta tekshirildi'])->assertOk();
         $correction = AuditLog::query()->where('event', 'act_masses_corrected')->sole();
-        $this->assertSame('390.000', $correction->old_values['act_aluminium_kg']);
+        $this->assertSame('390.000', $correction->old_values['aluminium']);
 
         // Warehouse intake of metals (kg) is compared with the act, without changing either figure
         $keeper = $this->user('warehouse_keeper', $this->org);
@@ -310,22 +330,22 @@ class MetalCompositionTest extends FeatureTestCase
             'dismantling_order_id' => $order->id, 'number' => 'OK-M1', 'receipt_date' => now()->toDateString(), 'warehouse_name' => 'Ombor',
             'handed_over_by' => $order->work_supervisor_id ?? $this->user('mgqb_manager', $this->org)->id,
             'items' => [
-                ['material_type' => 'aluminium', 'unit' => 'kg', 'handed_over_quantity' => '395', 'accepted_quantity' => '360', 'measured_on' => now()->toDateString()],
-                ['material_type' => 'copper', 'unit' => 'kg', 'handed_over_quantity' => '480', 'accepted_quantity' => '480', 'measured_on' => now()->toDateString()],
+                ['material_type_id' => $al, 'unit' => 'kg', 'handed_over_quantity' => '395', 'accepted_quantity' => '360', 'measured_on' => now()->toDateString()],
+                ['material_type_id' => $cu, 'unit' => 'kg', 'handed_over_quantity' => '480', 'accepted_quantity' => '480', 'measured_on' => now()->toDateString()],
             ],
         ])->assertCreated()->assertJsonPath('data.status', 'discrepancy');
 
         $this->login($this->approver);
-        $balance = $this->getJson("/api/dismantling-orders/{$order->id}")->json('data.metal_balance.metals');
-        $this->assertSame('400.000', $balance['aluminium']['theoretical_kg']);
-        $this->assertSame('395.000', $balance['aluminium']['act_kg']);
-        $this->assertSame('360.000', $balance['aluminium']['warehouse_kg']);
-        $this->assertSame('-35.000', $balance['aluminium']['warehouse_vs_act']['kg']);
+        $balance = $this->getJson("/api/dismantling-orders/{$order->id}")->json('data.metal_balance.materials');
+        $this->assertSame('400.000', $balance['aluminium']['theoretical']);
+        $this->assertSame('395.000', $balance['aluminium']['act']);
+        $this->assertSame('360.000', $balance['aluminium']['warehouse']);
+        $this->assertSame('-35.000', $balance['aluminium']['warehouse_vs_act']['value']);
         $this->assertSame(-8.86, $balance['aluminium']['warehouse_vs_act']['percent']);
         $this->assertTrue($balance['aluminium']['warehouse_vs_act']['exceeds']);
         $this->assertFalse($balance['copper']['warehouse_vs_act']['exceeds']);
-        $this->assertSame('0.000', $balance['lead']['warehouse_kg']);
-        $this->assertNull($balance['lead']['warehouse_vs_theoretical']['kg'], 'unknown theory gives no difference');
+        $this->assertSame('0.000', $balance['lead']['warehouse']);
+        $this->assertNull($balance['lead']['warehouse_vs_theoretical']['value'], 'unknown theory gives no difference');
 
         $row = collect($this->getJson('/api/reports/metal_balance')->assertOk()->json('data'))->firstWhere('number', $order->number);
         $this->assertSame('400.000', $row['aluminium_theoretical']);
@@ -342,7 +362,7 @@ class MetalCompositionTest extends FeatureTestCase
         $this->postJson('/api/material-receipts', [
             'dismantling_order_id' => $order->id, 'number' => 'OK-M2', 'receipt_date' => now()->toDateString(), 'warehouse_name' => 'Ombor',
             'handed_over_by' => $this->user('mgqb_manager', $this->org)->id,
-            'items' => [['material_type' => 'copper', 'unit' => 'm', 'handed_over_quantity' => '10', 'accepted_quantity' => '10', 'measured_on' => now()->toDateString()]],
+            'items' => [['material_type_id' => $this->materialTypeId('copper'), 'unit' => 'm', 'handed_over_quantity' => '10', 'accepted_quantity' => '10', 'measured_on' => now()->toDateString()]],
         ])->assertStatus(422)->assertJsonValidationErrors('items.0.unit');
     }
 
@@ -350,16 +370,16 @@ class MetalCompositionTest extends FeatureTestCase
     {
         $known = $this->type();
         $partial = $this->type();
-        $this->approved($known, ['aluminium_kg_per_m' => '0.5', 'lead_kg_per_m' => '1', 'copper_kg_per_m' => '0']);
-        $this->approved($partial, ['aluminium_kg_per_m' => null, 'lead_kg_per_m' => '1', 'copper_kg_per_m' => '0']);
+        $this->approved($known, ['aluminium' => '0.5', 'lead' => '1', 'copper' => '0']);
+        $this->approved($partial, ['aluminium' => null, 'lead' => '1', 'copper' => '0']);
         $this->lineOfType($known, '100');
         $this->lineOfType($partial, '200');
         $this->login($this->user('accountant'));
 
         $totals = $this->getJson('/api/reports/metal_content')->assertOk()->json('totals');
-        $this->assertSame('300.000', $totals['values']['lead_kg']);
-        $this->assertContains('aluminium_kg', $totals['incomplete']);
-        $this->assertNotContains('lead_kg', $totals['incomplete']);
+        $this->assertSame('300.000', $totals['values']['m_lead']);
+        $this->assertContains('m_aluminium', $totals['incomplete']);
+        $this->assertNotContains('m_lead', $totals['incomplete']);
 
         $csv = $this->get('/api/reports/metal_content/export?format=csv')->assertOk()->streamedContent();
         $this->assertStringContainsString("noma'lum", $csv);

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\GeometrySource;
+use App\Enums\TechnicalCondition;
+use App\Enums\UsageStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CableSegmentRequest;
 use App\Http\Resources\CableSegmentResource;
 use App\Models\CableLine;
 use App\Models\CableSegment;
+use App\Models\ParallelCableInstance;
 use App\Services\CableRegistryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,6 +74,25 @@ class CableSegmentController extends Controller
         $this->authorize('update', $cableSegment);
 
         return new CableSegmentResource($this->registry->updateSegment($cableSegment, $request->validated(), $request->user()));
+    }
+
+    /** One of the parallel cables: own type, label, core count, condition (not the route — that is the segment's). */
+    public function updateCable(Request $request, ParallelCableInstance $cable): CableSegmentResource
+    {
+        $segment = $cable->segment;
+        $this->authorize('update', $segment);
+        $data = $request->validate([
+            'label' => ['nullable', 'string', 'max:100'],
+            'cable_type_id' => ['nullable', 'integer', Rule::exists('cable_types', 'id')->whereNull('deleted_at')],
+            'core_count' => ['nullable', 'integer', 'min:1', 'max:2000'],
+            'technical_condition' => ['nullable', Rule::enum(TechnicalCondition::class)],
+            'usage_status' => ['nullable', Rule::enum(UsageStatus::class)],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $this->registry->updateCable($cable, $data, $request->user());
+
+        return new CableSegmentResource($segment->refresh()->load('cables.cableType:id,name'));
     }
 
     public function destroy(Request $request, CableSegment $cableSegment): JsonResponse

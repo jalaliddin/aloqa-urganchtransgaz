@@ -12,6 +12,8 @@ use App\Models\CableLine;
 use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\DismantlingExpense;
+use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
 use App\Models\GasPipelineAsset;
@@ -19,8 +21,11 @@ use App\Models\Inspection;
 use App\Models\InspectionItem;
 use App\Models\MaterialItem;
 use App\Models\MaterialReceipt;
+use App\Models\MaterialType;
+use App\Models\MeasurementUnit;
 use App\Models\MetalMassCalculation;
 use App\Models\Organization;
+use App\Models\ParallelCableInstance;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WarehouseTransaction;
@@ -30,6 +35,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -65,16 +71,28 @@ class AppServiceProvider extends ServiceProvider
             'cable_metal_composition' => CableMetalComposition::class,
             'metal_mass_calculation' => MetalMassCalculation::class,
             'cable_incident' => CableIncident::class,
+            'parallel_cable' => ParallelCableInstance::class,
+            'material_type' => MaterialType::class,
+            'dismantling_expense' => DismantlingExpense::class,
+            'dismantling_expense_category' => DismantlingExpenseCategory::class,
+            'measurement_unit' => MeasurementUnit::class,
             'cable_incident_review' => CableIncidentReview::class,
         ]);
 
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
-        // Theoretical metal masses depend on the segment length: keep the calculation history
+        // Theoretical quantities depend on the physical length (route × cable count): keep the history.
+        // Recorded after commit so a new cable count already has its cable rows.
         CableSegment::updated(function (CableSegment $segment): void {
-            if ($segment->wasChanged(['design_length_m', 'measured_length_m'])) {
-                app(MetalMassCalculator::class)->recordLengthChange($segment);
+            if (! $segment->wasChanged(['design_length_m', 'measured_length_m', 'parallel_cable_count'])) {
+                return;
             }
+            $previous = [
+                'design_length_m' => $segment->getOriginal('design_length_m') !== null ? (string) $segment->getOriginal('design_length_m') : null,
+                'measured_length_m' => $segment->getOriginal('measured_length_m') !== null ? (string) $segment->getOriginal('measured_length_m') : null,
+                'parallel_cable_count' => $segment->getOriginal('parallel_cable_count'),
+            ];
+            DB::afterCommit(fn () => app(MetalMassCalculator::class)->recordLengthChange($segment->fresh(), $previous));
         });
 
         Gate::before(fn (User $user) => $user->hasRole(Rbac::SUPER_ADMIN) ? true : null);

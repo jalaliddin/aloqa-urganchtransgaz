@@ -6,18 +6,17 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api } from '@/api/client'
 import { useOrganizationOptions } from '@/api/queries'
-import { METALS, type CableIncident, type IncidentSummaryRow, type MetalKey, type Paginated } from '@/api/types'
+import type { CableIncident, IncidentSummaryRow, Paginated } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { DataTable, type Column } from '@/components/common/DataTable'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { INCIDENT_STYLE } from '@/components/map/incidentStyle'
 import { cleanParams } from '@/components/map/useMapFeatures'
-import { MassValue } from '@/components/metal/MetalValue'
+import { QuantityValue } from '@/components/metal/MetalValue'
 import { formatDate, formatLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 
-const METAL_SHORT: Record<MetalKey, string> = { aluminium: 'Al', lead: 'Pb', copper: 'Cu' }
 
 export default function IncidentsPage() {
   const { can } = useAuth()
@@ -161,15 +160,16 @@ export default function IncidentsPage() {
               {row.count} ta hodisa{row.without_basis > 0 ? `, ${row.without_basis} tasida asoslovchi hujjat yo'q` : ''}
             </Text>
             <Group gap="md">
-              {METALS.map((m) => (
-                <Stack key={m} gap={0}>
+              {Object.entries(row.materials).map(([code, m]) => (
+                <Stack key={code} gap={0}>
                   <Text size="xs" c="dimmed">
-                    {METAL_SHORT[m]}, kg
+                    {m.name}
                   </Text>
-                  <MassValue
-                    kg={row.metals[m].complete ? row.metals[m].known_kg : null}
-                    incomplete={!row.metals[m].complete && row.metals[m].known_kg !== null}
-                    knownPart={row.metals[m].known_kg ?? undefined}
+                  <QuantityValue
+                    value={m.complete ? m.known : null}
+                    unit={m.unit}
+                    incomplete={!m.complete && m.known !== null}
+                    knownPart={m.known ?? undefined}
                   />
                 </Stack>
               ))}

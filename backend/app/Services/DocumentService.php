@@ -10,6 +10,7 @@ use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\DismantlingExpense;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
 use App\Models\Inspection;
@@ -37,6 +38,7 @@ final class DocumentService
         'warehouse_transaction' => ['model' => WarehouseTransaction::class, 'ability' => 'attachDocuments'],
         'cable_type' => ['model' => CableType::class, 'ability' => 'attachDocuments'],
         'cable_incident' => ['model' => CableIncident::class, 'ability' => 'attachDocuments'],
+        'dismantling_expense' => ['model' => DismantlingExpense::class, 'ability' => 'attachDocuments'],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -115,6 +117,12 @@ final class DocumentService
     public static function requiresFinancialAccess(DocumentType $type): bool
     {
         return $type === DocumentType::WriteOff;
+    }
+
+    /** Supporting documents of expenses carry amounts: only users who may see expenses see them. */
+    public static function requiresExpenseAccess(string $documentableType): bool
+    {
+        return $documentableType === 'dismantling_expense';
     }
 
     /** MIME type sniffed from the file bytes — never from the client header or the file name. */

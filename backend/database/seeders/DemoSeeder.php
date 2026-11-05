@@ -15,7 +15,6 @@ use App\Enums\IncidentStatus;
 use App\Enums\InspectionMemberRole;
 use App\Enums\LaidYearPrecision;
 use App\Enums\LayingType;
-use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
 use App\Enums\OrganizationType;
 use App\Enums\RiskLevel;
@@ -26,15 +25,19 @@ use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
 use App\Models\GasPipelineAsset;
 use App\Models\Inspection;
+use App\Models\MaterialType;
+use App\Models\MeasurementUnit;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\CableRegistryService;
 use App\Services\DismantlingWorkflow;
 use App\Services\DocumentService;
+use App\Services\ExpenseService;
 use App\Services\GeometryService;
 use App\Services\IncidentService;
 use App\Services\InspectionService;
@@ -89,6 +92,7 @@ class DemoSeeder extends Seeder
         $pipelines = $this->createPipelines();
         $types = $this->createCableTypes();
         $lines = $this->createLines($registry, $pipelines, $types);
+        $this->describeParallelCables($registry, $types, $lines);
         $this->attachRegistryDocuments($documents, $lines);
         $this->createCompositions($compositions, $types, $lines);
 
@@ -203,6 +207,8 @@ class DemoSeeder extends Seeder
                         // Every third line keeps its last segment without geometry to demonstrate "geometriya kiritilmagan"
                         'geometry' => ($n % 3 === 0 && $s === $segmentCount) ? null : ['type' => 'LineString', 'coordinates' => $path],
                         'geometry_source' => GeometrySource::Demo->value,
+                        // Two cables side by side in one trench: route length once, cable metres twice
+                        'parallel_cable_count' => ($n === 2 && $s === 2) || $n === 8 ? 2 : 1,
                     ];
                 }
 
@@ -270,16 +276,20 @@ class DemoSeeder extends Seeder
      */
     private function createCompositions(MetalCompositionService $service, array $types, array $lines): void
     {
+        $material = MaterialType::query()->pluck('id', 'code');
+        // 0 = checked, the cable has none; null = not known yet (never treated as 0)
+        $items = fn (array $values) => collect($values)->map(fn ($qty, $code) => ['material_type_id' => $material[$code], 'quantity_per_m' => $qty])->values()->all();
         $values = [
-            'MKSB 4x4x1.2' => ['aluminium_kg_per_m' => '0', 'lead_kg_per_m' => '1.8500', 'copper_kg_per_m' => '0.3620'],
-            'MKPAB 7x4x1.05' => ['aluminium_kg_per_m' => '0.4210', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5480'],
-            'TZG 4x4x1.2' => ['aluminium_kg_per_m' => null, 'lead_kg_per_m' => '1.2040', 'copper_kg_per_m' => '0.3620'],
+            'MKSB 4x4x1.2' => ['aluminium' => '0', 'lead' => '1.8500', 'copper' => '0.3620'],
+            'MKPAB 7x4x1.05' => ['aluminium' => '0.4210', 'lead' => '0', 'copper' => '0.5480'],
+            'TZG 4x4x1.2' => ['aluminium' => null, 'lead' => '1.2040', 'copper' => '0.3620'],
         ];
 
         foreach ($values as $brand => $kg) {
             $this->actAs('at');
             $composition = $service->submit($types[$brand], [
-                ...$kg,
+                'items' => $items($kg),
+                'effective_from' => now()->subYear()->startOfYear()->toDateString(),
                 'source_type' => CompositionSourceType::BrandNormative->value,
                 'source_reference' => 'DEMO qiymat — haqiqiy normativ emas',
             ], $this->users['at']);
@@ -292,12 +302,63 @@ class DemoSeeder extends Seeder
         $this->actAs('mgqb1');
         $segment = $lines['L2']->segments()->orderBy('sequence')->first();
         $pending = $service->submit($segment, [
-            'aluminium_kg_per_m' => '0.4380', 'lead_kg_per_m' => '0', 'copper_kg_per_m' => '0.5310',
+            'items' => $items(['aluminium' => '0.4380', 'lead' => '0', 'copper' => '0.5310']),
             'source_type' => CompositionSourceType::Measurement->value,
             'source_reference' => 'DEMO: 1 m namunani tortish natijasi',
             'note' => 'DEMO: uchastkada boshqa partiya kabeli yotqizilgani aniqlangan.',
         ], $this->users['mgqb1']);
         $pending->forceFill(['is_demo' => true])->saveQuietly();
+    }
+
+    /**
+     * Line 8 has two cables in every trench; the second one is of another brand,
+     * so its composition follows its own type, not the line's.
+     *
+     * @param  array<string, CableType>  $types
+     * @param  array<string, CableLine>  $lines
+     */
+    private function describeParallelCables(CableRegistryService $registry, array $types, array $lines): void
+    {
+        $this->actAs('at');
+        foreach ($lines['L8']->segments()->with('cables')->get() as $segment) {
+            $registry->updateCable($segment->cables[0], ['label' => 'Asosiy kabel'], $this->users['at']);
+            $registry->updateCable($segment->cables[1], [
+                'label' => 'Zaxira kabel', 'cable_type_id' => $types['TZG 4x4x1.2']->id, 'core_count' => 16,
+                'notes' => 'DEMO: keyinroq yotqizilgan parallel kabel.',
+            ], $this->users['at']);
+        }
+    }
+
+    /**
+     * Expenses of the completed order: approved lines with supporting documents (entered by the MGQB,
+     * approved by the accountant) and one line still in review, so cost per cable metre can be shown.
+     */
+    private function createExpenses(DocumentService $documents, DismantlingOrder $order): void
+    {
+        $service = app(ExpenseService::class);
+        $category = DismantlingExpenseCategory::query()->pluck('id', 'code');
+        $unit = MeasurementUnit::query()->pluck('id', 'code');
+        $lines = [
+            ['labour', 'man_day', '24', '320000', 'DEMO: 4 kishilik brigada, 6 ish kuni', DocumentType::Timesheet, true],
+            ['vehicle', 'trip', '6', '450000', 'DEMO: kabel g\'altaklarini omborga tashish', DocumentType::Waybill, true],
+            ['fuel', 'litre', '180', '11800', 'DEMO: ekskavator va avtomobil uchun dizel', DocumentType::FuelReceipt, true],
+            ['machinery', 'machine_hour', '14', '380000', 'DEMO: ekskavator ijarasi', DocumentType::ServiceAct, false],
+        ];
+        foreach ($lines as $i => [$code, $u, $qty, $price, $text, $docType, $approve]) {
+            $this->actAs('mgqb1');
+            $expense = $service->create($order, [
+                'category_id' => $category[$code], 'unit_id' => $unit[$u], 'quantity' => $qty, 'unit_price' => $price,
+                'description' => $text, 'expense_date' => now()->subMonths(2)->addDays($i * 5)->toDateString(),
+                'allocation_method' => 'proportional', 'responsible_person' => $this->users['brigadir']->name,
+            ], $this->users['mgqb1']);
+            $expense->forceFill(['is_demo' => true])->saveQuietly();
+            $this->attach($documents, $expense, $docType, 'DEMO '.$docType->label(), 'mgqb1');
+            $service->submit($expense, $this->users['mgqb1']);
+            if ($approve) {
+                $this->actAs('buxgalter');
+                $service->approve($expense, $this->users['buxgalter'], 'DEMO: hujjat bilan solishtirildi.');
+            }
+        }
     }
 
     /** @param array<string, CableLine> $lines */
@@ -380,34 +441,39 @@ class DemoSeeder extends Seeder
         $dismantling->transition($dm1, DismantlingOrderStatus::InProgress, $u['mgqb1']);
 
         $this->actAs('brigadir');
-        $planned = (float) $dm1->refresh()->planned_length_m;
-        foreach ([[-3, 0.45], [-2, 0.35], [-1, 0.18]] as [$months, $share]) {
-            $dismantling->recordEvent($dm1, [
-                'type' => DismantlingEventType::Progress->value,
-                'occurred_at' => now()->addMonths($months)->toDateTimeString(),
-                'extracted_length_m' => number_format($planned * $share, 2, '.', ''),
-                'description' => 'DEMO: kabel chiqarildi va g\'altakka o\'raldi.',
-            ], $u['brigadir']);
+        // Progress per segment, so expenses can be spread by the cable metres of each segment
+        // 60 % and then 38 % of each segment (2 % left in the ground is a plan/fact difference)
+        foreach ($dm1->refresh()->segments()->orderBy('sequence')->get() as $segment) {
+            foreach ([[-3, 0.6], [-2, 0.38]] as [$m, $part]) {
+                $dismantling->recordEvent($dm1, [
+                    'type' => DismantlingEventType::Progress->value,
+                    'occurred_at' => now()->addMonths($m)->toDateTimeString(),
+                    'cable_segment_id' => $segment->id,
+                    'extracted_length_m' => number_format((float) $segment->pivot->planned_length_m * $part, 2, '.', ''),
+                    'description' => "DEMO: {$segment->code} — kabel chiqarildi va g'altakka o'raldi.",
+                ], $u['brigadir']);
+            }
         }
         $act = $this->attach($documents, $dm1, DocumentType::DismantlingAct, 'DEMO demontaj dalolatnomasi', 'mgqb1');
         $this->actAs('mgqb1');
         $dismantling->transition($dm1, DismantlingOrderStatus::Completed, $u['mgqb1']);
 
-        // Masses per the dismantling act — recorded separately from the theoretical figure
-        $theory = app(MetalMassCalculator::class)->orderBalance($dm1->refresh())['metals'];
-        $actKg = fn (string $metal, float $share) => $theory[$metal]['theoretical_kg'] === null ? null : number_format((float) $theory[$metal]['theoretical_kg'] * $share, 3, '.', '');
-        $dismantling->recordActMasses($dm1, [
-            'aluminium_kg' => $actKg('aluminium', 0.985),
-            'lead_kg' => $actKg('lead', 1),
-            'copper_kg' => $actKg('copper', 0.99),
-            'document_id' => $act->id,
-        ], $u['mgqb1']);
-        $dm1->refresh();
+        // Quantities per the dismantling act — recorded separately from the theoretical figure
+        $theory = app(MetalMassCalculator::class)->orderBalance($dm1->refresh())['materials'];
+        $share = ['aluminium' => 0.985, 'lead' => 1, 'copper' => 0.99];
+        $actItems = collect($theory)
+            ->filter(fn ($m, $code) => isset($share[$code]) && $m['theoretical'] !== null)
+            ->map(fn ($m, $code) => ['material_type_id' => $m['material_type_id'], 'quantity' => number_format((float) $m['theoretical'] * $share[$code], 3, '.', '')])
+            ->values()->all();
+        $dismantling->recordActMasses($dm1, ['items' => $actItems, 'document_id' => $act->id], $u['mgqb1']);
+        $dm1->refresh()->load('actMaterials');
+        $actQty = fn (string $code) => (string) ($dm1->actMaterials->firstWhere('material_type_id', $theory[$code]['material_type_id'])?->quantity ?? '0');
         // Demo history: align actual dates with the back-dated progress records
         $dm1->forceFill(['actual_start' => now()->subMonths(3)->subDays(5)->toDateString(), 'actual_end' => now()->subMonth()->addDays(3)->toDateString()])->saveQuietly();
 
         $this->actAs('ombor');
         $dismantled = (float) $dm1->refresh()->actual_length_m;
+        $material = MaterialType::query()->pluck('id', 'code');
         $receipt = $materials->receive([
             'dismantling_order_id' => $dm1->id,
             'number' => 'DEMO-OK-0001',
@@ -417,29 +483,29 @@ class DemoSeeder extends Seeder
             'notes' => 'DEMO kirim.',
             'items' => [
                 [
-                    'material_type' => MaterialType::CableWhole->value, 'unit' => MaterialUnit::M->value,
+                    'material_type_id' => $material['cable_whole'], 'unit' => MaterialUnit::M->value,
                     'handed_over_quantity' => number_format($dismantled, 3, '.', ''),
                     'accepted_quantity' => number_format($dismantled - 120, 3, '.', ''),
                     'measured_on' => now()->subDays(20)->toDateString(), 'storage_location' => 'DEMO A-3 stellaj',
                     'description' => 'G\'altakdagi kabel',
                 ],
                 [
-                    'material_type' => MaterialType::Aluminium->value, 'unit' => MaterialUnit::Kg->value,
-                    'handed_over_quantity' => (string) $dm1->act_aluminium_kg,
+                    'material_type_id' => $material['aluminium'], 'unit' => MaterialUnit::Kg->value,
+                    'handed_over_quantity' => $actQty('aluminium'),
                     // ~4 % below the act: shown as a discrepancy needing review, not equalised
-                    'accepted_quantity' => number_format((float) $dm1->act_aluminium_kg * 0.96, 3, '.', ''),
+                    'accepted_quantity' => number_format((float) $actQty('aluminium') * 0.96, 3, '.', ''),
                     'measured_on' => now()->subDays(20)->toDateString(), 'storage_location' => 'DEMO metall maydoncha',
                     'description' => 'Alyuminiy qobiq (tarozi)',
                 ],
                 [
-                    'material_type' => MaterialType::Copper->value, 'unit' => MaterialUnit::Kg->value,
-                    'handed_over_quantity' => (string) $dm1->act_copper_kg,
-                    'accepted_quantity' => number_format((float) $dm1->act_copper_kg * 0.997, 3, '.', ''),
+                    'material_type_id' => $material['copper'], 'unit' => MaterialUnit::Kg->value,
+                    'handed_over_quantity' => $actQty('copper'),
+                    'accepted_quantity' => number_format((float) $actQty('copper') * 0.997, 3, '.', ''),
                     'measured_on' => now()->subDays(20)->toDateString(), 'storage_location' => 'DEMO metall maydoncha',
                     'description' => 'Mis tomirlar (tarozi)',
                 ],
                 [
-                    'material_type' => MaterialType::ScrapMetal->value, 'unit' => MaterialUnit::Kg->value,
+                    'material_type_id' => $material['scrap_metal'], 'unit' => MaterialUnit::Kg->value,
                     'handed_over_quantity' => '420.000', 'accepted_quantity' => '418.500',
                     'measured_on' => now()->subDays(20)->toDateString(), 'storage_location' => 'DEMO metall maydoncha',
                     'description' => 'Po\'lat zirh qoldiqlari (tarozi)',
@@ -449,6 +515,7 @@ class DemoSeeder extends Seeder
         $receipt->forceFill(['is_demo' => true])->saveQuietly();
         $this->attach($documents, $receipt, DocumentType::WarehouseReceipt, 'DEMO ombor kirim orderi', 'ombor');
         $dm1->forceFill(['is_demo' => true])->saveQuietly();
+        $this->createExpenses($documents, $dm1);
 
         // ── 3. Line 2: waiting for the operation agreement ───────────────────────
         $this->actAs('mgqb1');

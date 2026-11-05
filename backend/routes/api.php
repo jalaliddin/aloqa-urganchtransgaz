@@ -8,12 +8,15 @@ use App\Http\Controllers\Api\CableLineController;
 use App\Http\Controllers\Api\CableSegmentController;
 use App\Http\Controllers\Api\CableTypeController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DismantlingExpenseController;
 use App\Http\Controllers\Api\DismantlingOrderController;
 use App\Http\Controllers\Api\DocumentController;
+use App\Http\Controllers\Api\ExpenseDictionaryController;
 use App\Http\Controllers\Api\GasPipelineController;
 use App\Http\Controllers\Api\InspectionController;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\MaterialController;
+use App\Http\Controllers\Api\MaterialTypeController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\MetalCompositionController;
 use App\Http\Controllers\Api\NotificationController;
@@ -55,6 +58,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('cable-segments', [CableSegmentController::class, 'index']);
     Route::get('cable-segments/{cableSegment}', [CableSegmentController::class, 'show']);
     Route::put('cable-segments/{cableSegment}', [CableSegmentController::class, 'update']);
+    Route::put('parallel-cables/{cable}', [CableSegmentController::class, 'updateCable']);
     Route::delete('cable-segments/{cableSegment}', [CableSegmentController::class, 'destroy']);
     Route::put('cable-segments/{cableSegment}/geometry', [CableSegmentController::class, 'updateGeometry']);
     Route::delete('cable-segments/{cableSegment}/geometry', [CableSegmentController::class, 'clearGeometry']);
@@ -90,6 +94,23 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('dismantling-orders/{dismantlingOrder}/events', [DismantlingOrderController::class, 'storeEvent']);
     Route::put('dismantling-orders/{dismantlingOrder}/act-masses', [DismantlingOrderController::class, 'actMasses']);
     Route::get('dismantling-orders/{dismantlingOrder}/act', [DismantlingOrderController::class, 'act'])->middleware('throttle:exports');
+
+    // Dismantling expenses (amounts need expenses.view)
+    Route::get('dismantling-orders/{dismantlingOrder}/expenses', [DismantlingExpenseController::class, 'index']);
+    Route::post('dismantling-orders/{dismantlingOrder}/expenses', [DismantlingExpenseController::class, 'store']);
+    Route::get('expenses/{expense}', [DismantlingExpenseController::class, 'show']);
+    Route::put('expenses/{expense}', [DismantlingExpenseController::class, 'update']);
+    Route::post('expenses/{expense}/submit', [DismantlingExpenseController::class, 'submit']);
+    Route::post('expenses/{expense}/approve', [DismantlingExpenseController::class, 'approve']);
+    Route::post('expenses/{expense}/return', [DismantlingExpenseController::class, 'returnToDraft']);
+    Route::post('expenses/{expense}/cancel', [DismantlingExpenseController::class, 'cancel']);
+    Route::post('expenses/{expense}/corrections', [DismantlingExpenseController::class, 'correct']);
+    Route::get('expense-categories', [ExpenseDictionaryController::class, 'categories']);
+    Route::post('expense-categories', [ExpenseDictionaryController::class, 'storeCategory']);
+    Route::put('expense-categories/{category}', [ExpenseDictionaryController::class, 'updateCategory']);
+    Route::get('measurement-units', [ExpenseDictionaryController::class, 'units']);
+    Route::post('measurement-units', [ExpenseDictionaryController::class, 'storeUnit']);
+    Route::put('measurement-units/{unit}', [ExpenseDictionaryController::class, 'updateUnit']);
 
     // Materials and warehouse
     Route::get('material-receipts/receivable-orders', [MaterialController::class, 'receivableOrders']);
@@ -131,4 +152,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('settings', [SettingsController::class, 'show']);
     Route::put('settings/map', [SettingsController::class, 'updateMap']);
     Route::put('settings/tolerance', [SettingsController::class, 'updateTolerance']);
+    Route::apiResource('material-types', MaterialTypeController::class)->only(['index', 'store', 'update'])
+        ->parameters(['material-types' => 'materialType']);
 });

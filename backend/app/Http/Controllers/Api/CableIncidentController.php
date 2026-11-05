@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api;
 use App\Enums\IncidentReviewDecision;
 use App\Enums\IncidentStatus;
 use App\Enums\IncidentVerificationStatus;
-use App\Enums\Metal;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IncidentRequest;
 use App\Http\Resources\CableIncidentResource;
@@ -83,7 +82,7 @@ class CableIncidentController extends Controller
         $filters = $request->validate(['organization_id' => ['nullable', 'integer'], 'cable_line_id' => ['nullable', 'integer']]);
 
         $incidents = CableIncident::query()->visibleTo($request->user())
-            ->with(['cableLine', 'segment'])
+            ->with(['cableLine', 'segment.cables'])
             ->withCount('basisDocuments')
             ->when($filters['organization_id'] ?? null, fn ($q, $v) => $q->where('organization_id', $v))
             ->when($filters['cable_line_id'] ?? null, fn ($q, $v) => $q->where('cable_line_id', $v))
@@ -93,12 +92,15 @@ class CableIncidentController extends Controller
         $rows = array_map(function (IncidentStatus $status) use ($incidents, $metals): array {
             $group = $incidents->filter(fn (CableIncident $i) => $i->status === $status);
             $totals = [];
-            foreach (Metal::cases() as $metal) {
-                $values = $group->map(fn (CableIncident $i) => $metals[$i->id]['metals'][$metal->value]['theoretical_kg']);
+            foreach ($this->calculator->materials() as $material) {
+                $values = $group->map(fn (CableIncident $i) => $metals[$i->id]['materials'][$material->code]['theoretical']);
                 $known = $values->filter(fn ($v) => $v !== null);
-                $totals[$metal->value] = [
+                $totals[$material->code] = [
+                    'material_type_id' => $material->id,
+                    'name' => $material->name,
+                    'unit' => $material->unit,
                     // null: not a single part of this status has a known composition (unknown, not 0)
-                    'known_kg' => $known->isEmpty() && $group->isNotEmpty() ? null : Decimal::sum($known->all(), 3),
+                    'known' => $known->isEmpty() && $group->isNotEmpty() ? null : Decimal::sum($known->all(), 3),
                     'complete' => $values->every(fn ($v) => $v !== null),
                 ];
             }
@@ -108,7 +110,7 @@ class CableIncidentController extends Controller
                 'count' => $group->count(),
                 'length_m' => Decimal::sum($group->pluck('length_m')->all()),
                 'without_basis' => $group->where('basis_documents_count', 0)->count(),
-                'metals' => $totals,
+                'materials' => $totals,
             ];
         }, IncidentStatus::cases());
 
@@ -150,7 +152,7 @@ class CableIncidentController extends Controller
     private function loadDetails(CableIncident $incident): CableIncident
     {
         $incident->load([
-            'organization:id,name,short_name', 'cableLine', 'segment', 'cableType:id,name,brand',
+            'organization:id,name,short_name', 'cableLine', 'segment.cables', 'cable', 'cableType:id,name,brand',
             'responsible:id,name', 'creator:id,name', 'verifier:id,name', 'reviews.decider:id,name',
         ])->loadCount(['documents' => fn ($q) => $q->whereNull('voided_at'), 'basisDocuments']);
         $incident->metal = $this->calculator->forIncident($incident);

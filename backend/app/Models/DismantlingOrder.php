@@ -25,7 +25,7 @@ class DismantlingOrder extends Model
         'number', 'organization_id', 'cable_line_id', 'work_plan_number', 'order_number', 'order_date', 'brigade_name',
         'work_supervisor_id', 'work_supervisor_name', 'planned_start', 'planned_end', 'actual_start', 'actual_end',
         'planned_length_m', 'actual_length_m', 'status', 'is_complex', 'suspension_reason', 'notes', 'is_demo',
-        'act_aluminium_kg', 'act_lead_kg', 'act_copper_kg', 'act_masses_document_id', 'act_masses_recorded_by', 'act_masses_recorded_at',
+        'act_masses_document_id', 'act_masses_recorded_by', 'act_masses_recorded_at',
         'created_by', 'updated_by',
     ];
 
@@ -39,9 +39,6 @@ class DismantlingOrder extends Model
             'actual_end' => 'date',
             'planned_length_m' => 'decimal:2',
             'actual_length_m' => 'decimal:2',
-            'act_aluminium_kg' => 'decimal:3',
-            'act_lead_kg' => 'decimal:3',
-            'act_copper_kg' => 'decimal:3',
             'act_masses_recorded_at' => 'datetime',
             'status' => DismantlingOrderStatus::class,
             'is_complex' => 'boolean',
@@ -59,6 +56,24 @@ class DismantlingOrder extends Model
         return $this->belongsToMany(CableSegment::class, 'dismantling_order_segments')
             ->withPivot('planned_length_m')
             ->withTimestamps();
+    }
+
+    /** The cables this order removes; parallel cables left out stay where they are. */
+    public function cables(): BelongsToMany
+    {
+        return $this->belongsToMany(ParallelCableInstance::class, 'dismantling_order_cables')->withTimestamps();
+    }
+
+    /** Quantities per material according to the dismantling act. */
+    public function actMaterials(): HasMany
+    {
+        return $this->hasMany(DismantlingActMaterial::class);
+    }
+
+    /** Expense lines of the dismantling work (kept apart from metal and material values). */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(DismantlingExpense::class);
     }
 
     public function events(): HasMany

@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Reports;
 
 use App\Enums\MaterialReceiptStatus;
-use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
 use App\Models\DismantlingOrder;
 use App\Models\MaterialItem;
+use App\Models\MaterialType;
 use App\Models\User;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,10 +46,9 @@ final class MaterialsReport extends Report
             ['key' => 'handed_over_cable_m', 'label' => 'Topshirilgan kabel, m', 'type' => 'length'],
             ['key' => 'accepted_cable_m', 'label' => 'Omborga qabul qilingan kabel, m', 'type' => 'length'],
             ['key' => 'difference_m', 'label' => 'Farq (qabul − demontaj), m', 'type' => 'length'],
-            ['key' => 'aluminium_kg', 'label' => 'Alyuminiy (ombor), kg', 'type' => 'number'],
-            ['key' => 'lead_kg', 'label' => "Qo'rg'oshin (ombor), kg", 'type' => 'number'],
-            ['key' => 'copper_kg', 'label' => 'Mis (ombor), kg', 'type' => 'number'],
-            ['key' => 'scrap_kg', 'label' => 'Boshqa metall chiqindi, kg', 'type' => 'number'],
+            // Every non-cable material of the dictionary, in its own unit
+            ...MaterialType::query()->active()->where('category', '!=', 'cable')->ordered()->get()
+                ->map(fn (MaterialType $m) => ['key' => 'stock_'.$m->code, 'label' => "{$m->name} (ombor), {$m->unit}", 'type' => 'number'])->all(),
             ['key' => 'receipts_count', 'label' => 'Kirim hujjatlari', 'type' => 'number'],
             ['key' => 'open_discrepancies', 'label' => 'Hal qilinmagan farqlar', 'type' => 'number'],
         ];
@@ -59,7 +58,7 @@ final class MaterialsReport extends Report
     {
         $query = DismantlingOrder::query()->visibleTo($user)
             ->where(fn ($q) => $q->whereHas('materialReceipts')->orWhere('actual_length_m', '>', 0))
-            ->with(['organization:id,name,short_name', 'materialReceipts.items'])
+            ->with(['organization:id,name,short_name', 'materialReceipts.items.materialType'])
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->orderByDesc('id');
         $this->applyOrganization($query, $filters);
@@ -71,7 +70,7 @@ final class MaterialsReport extends Report
     {
         /** @var DismantlingOrder $row */
         $items = $row->materialReceipts->flatMap->items;
-        $cable = $items->filter(fn (MaterialItem $i) => in_array($i->material_type, [MaterialType::CableWhole, MaterialType::CablePiece], true) && $i->unit === MaterialUnit::M);
+        $cable = $items->filter(fn (MaterialItem $i) => $i->materialType?->category === 'cable' && $i->unit === MaterialUnit::M);
         $accepted = Decimal::sum($cable->pluck('accepted_quantity'));
 
         return [
@@ -82,10 +81,9 @@ final class MaterialsReport extends Report
             'handed_over_cable_m' => Decimal::sum($cable->pluck('handed_over_quantity')),
             'accepted_cable_m' => $accepted,
             'difference_m' => Decimal::diff($accepted, $row->actual_length_m),
-            'aluminium_kg' => Decimal::sum($items->filter(fn (MaterialItem $i) => $i->material_type === MaterialType::Aluminium && $i->unit === MaterialUnit::Kg)->pluck('accepted_quantity'), 3),
-            'lead_kg' => Decimal::sum($items->filter(fn (MaterialItem $i) => $i->material_type === MaterialType::Lead && $i->unit === MaterialUnit::Kg)->pluck('accepted_quantity'), 3),
-            'copper_kg' => Decimal::sum($items->filter(fn (MaterialItem $i) => $i->material_type === MaterialType::Copper && $i->unit === MaterialUnit::Kg)->pluck('accepted_quantity'), 3),
-            'scrap_kg' => Decimal::sum($items->filter(fn (MaterialItem $i) => $i->material_type === MaterialType::ScrapMetal && $i->unit === MaterialUnit::Kg)->pluck('accepted_quantity'), 3),
+            ...MaterialType::query()->active()->where('category', '!=', 'cable')->ordered()->get()->mapWithKeys(fn (MaterialType $m) => [
+                'stock_'.$m->code => Decimal::sum($items->filter(fn (MaterialItem $i) => $i->material_type_id === $m->id && $i->unit->value === $m->unit)->pluck('accepted_quantity'), 3),
+            ])->all(),
             'receipts_count' => $row->materialReceipts->count(),
             'open_discrepancies' => $row->materialReceipts->where('status', MaterialReceiptStatus::Discrepancy)->count(),
         ];

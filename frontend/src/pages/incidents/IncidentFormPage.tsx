@@ -43,6 +43,8 @@ export default function IncidentFormPage() {
     initialValues: {
       cable_line_id: search.get('line') ?? (null as string | null),
       cable_segment_id: search.get('segment') ?? (null as string | null),
+      // One of the parallel cables; empty = not known which one
+      parallel_cable_instance_id: null as string | null,
       status: 'suspected',
       detected_on: dayjs().format('YYYY-MM-DD') as string | null,
       length_m: '' as number | '',
@@ -65,6 +67,7 @@ export default function IncidentFormPage() {
     form.setValues({
       cable_line_id: String(incident.cable_line_id),
       cable_segment_id: String(incident.cable_segment_id),
+      parallel_cable_instance_id: incident.parallel_cable_instance_id ? String(incident.parallel_cable_instance_id) : null,
       status: incident.status,
       detected_on: incident.detected_on,
       length_m: Number(incident.length_m),
@@ -97,11 +100,13 @@ export default function IncidentFormPage() {
   const segments = line.data?.segments ?? []
   const segment = segments.find((s) => String(s.id) === form.values.cable_segment_id)
   const bookLength = segment ? (segment.measured_length_m ?? segment.design_length_m) : null
+  const cables = segment?.cables ?? []
 
   const save = useMutation({
     mutationFn: async (values: typeof form.values) => {
       const payload = {
         cable_segment_id: Number(values.cable_segment_id),
+        parallel_cable_instance_id: values.parallel_cable_instance_id ? Number(values.parallel_cable_instance_id) : null,
         status: values.status,
         detected_on: values.detected_on,
         length_m: values.length_m,
@@ -163,13 +168,31 @@ export default function IncidentFormPage() {
                 required
                 disabled={!lineId}
                 placeholder={lineId ? 'Uchastkani tanlang' : 'Avval liniyani tanlang'}
-                description={bookLength ? `Uchastka uzunligi: ${formatLength(bookLength)}` : undefined}
+                description={
+                  bookLength
+                    ? `Trassa: ${formatLength(bookLength)}${segment && segment.parallel_cable_count > 1 ? `, ${segment.parallel_cable_count} ta kabel (${formatLength(segment.physical_length_m)} kabel)` : ''}`
+                    : undefined
+                }
                 data={segments.map((s) => ({
                   value: String(s.id),
                   label: `${s.code}${s.name ? ` — ${s.name}` : ''}, ${formatLength(s.measured_length_m ?? s.design_length_m)}`,
                 }))}
                 {...form.getInputProps('cable_segment_id')}
+                onChange={(v) => {
+                  form.setFieldValue('cable_segment_id', v)
+                  form.setFieldValue('parallel_cable_instance_id', null)
+                }}
               />
+              {cables.length > 1 && (
+                <Select
+                  label="Kabel"
+                  clearable
+                  placeholder="Qaysi kabel ekani noma'lum"
+                  description="Ko'rsatilmasa, uzunlik uchastkadagi barcha kabellar uzunligi bilan solishtiriladi"
+                  data={cables.map((c) => ({ value: String(c.id), label: c.name }))}
+                  {...form.getInputProps('parallel_cable_instance_id')}
+                />
+              )}
             </SimpleGrid>
             {line.data?.cable_type_ref && (
               <Text size="sm" c="dimmed" mt="xs">

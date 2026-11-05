@@ -12,7 +12,7 @@ import { notifySuccess } from '@/components/common/notify'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ApiErrorAlert } from '@/components/common/States'
 import { formatLength, formatQuantity, formatSignedLength } from '@/lib/format'
-import { useEnum } from '@/lib/meta'
+import { useEnum, useMaterialTypes } from '@/lib/meta'
 
 interface ReceivableData {
   orders: { id: number; number: string; organization_id: number; line: string; status: string; actual_length_m: string; accepted_cable_m: string; segments: { id: number; code: string }[] }[]
@@ -20,7 +20,7 @@ interface ReceivableData {
 }
 
 interface ItemDraft {
-  material_type: string
+  material_type_id: string | null
   unit: string
   description: string
   handed_over_quantity: number | ''
@@ -30,8 +30,6 @@ interface ItemDraft {
   storage_location: string
 }
 
-const METAL_TYPES = ['aluminium', 'lead', 'copper']
-
 const today = () => dayjs().format('YYYY-MM-DD')
 
 export default function ReceiptFormPage() {
@@ -39,8 +37,17 @@ export default function ReceiptFormPage() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [params] = useSearchParams()
-  const types = useEnum('material_type')
   const units = useEnum('material_unit')
+  const materials = useMaterialTypes()
+  const idOf = (code: string) => {
+    const found = materials.all.find((m) => m.code === code)
+    return found ? String(found.id) : null
+  }
+  // Composition materials are measured in the dictionary unit, so they can be compared with the act and theory
+  const fixedUnit = (id: string | null) => {
+    const type = id ? materials.byId.get(Number(id)) : undefined
+    return type?.is_composition ? type.unit : null
+  }
 
   const { data } = useQuery({
     queryKey: ['receivable-orders'],
@@ -56,7 +63,7 @@ export default function ReceiptFormPage() {
       handed_over_by: null as string | null,
       notes: '',
       items: [
-        { material_type: 'cable_whole', unit: 'm', description: '', handed_over_quantity: '', accepted_quantity: '', measured_on: today(), cable_segment_id: null, storage_location: '' },
+        { material_type_id: idOf('cable_whole'), unit: 'm', description: '', handed_over_quantity: '', accepted_quantity: '', measured_on: today(), cable_segment_id: null, storage_location: '' },
       ] as ItemDraft[],
     },
     validate: {
@@ -65,6 +72,7 @@ export default function ReceiptFormPage() {
       warehouse_name: (v) => (v.trim().length < 2 ? 'Omborni kiriting' : null),
       handed_over_by: (v) => (!v ? 'Topshiruvchini tanlang' : v === String(user?.id) ? "Topshiruvchi va qabul qiluvchi bir shaxs bo'la olmaydi" : null),
       items: {
+        material_type_id: (v) => (!v ? 'Material turini tanlang' : null),
         handed_over_quantity: (v) => (v === '' ? 'Miqdorni kiriting' : null),
         accepted_quantity: (v) => (v === '' ? 'Miqdorni kiriting' : null),
         measured_on: (v) => (!v ? "O'lchash sanasini kiriting" : null),
@@ -84,6 +92,7 @@ export default function ReceiptFormPage() {
           handed_over_by: Number(values.handed_over_by),
           items: values.items.map((i) => ({
             ...i,
+            material_type_id: Number(i.material_type_id),
             cable_segment_id: i.cable_segment_id ? Number(i.cable_segment_id) : null,
             description: i.description || null,
             storage_location: i.storage_location || null,
@@ -98,7 +107,7 @@ export default function ReceiptFormPage() {
   })
 
   const newCable = form.values.items
-    .filter((i) => ['cable_whole', 'cable_piece'].includes(i.material_type) && i.unit === 'm' && i.accepted_quantity !== '')
+    .filter((i) => materials.byId.get(Number(i.material_type_id))?.category === 'cable' && i.unit === 'm' && i.accepted_quantity !== '')
     .reduce((sum, i) => sum + Number(i.accepted_quantity), 0)
 
   return (
@@ -144,7 +153,7 @@ export default function ReceiptFormPage() {
                 variant="light"
                 leftSection={<IconPlus size={14} />}
                 onClick={() =>
-                  form.insertListItem('items', { material_type: 'scrap_metal', unit: 'kg', description: '', handed_over_quantity: '', accepted_quantity: '', measured_on: today(), cable_segment_id: null, storage_location: '' })
+                  form.insertListItem('items', { material_type_id: idOf('scrap_metal'), unit: 'kg', description: '', handed_over_quantity: '', accepted_quantity: '', measured_on: today(), cable_segment_id: null, storage_location: '' })
                 }
               >
                 Material qo'shish
@@ -158,21 +167,22 @@ export default function ReceiptFormPage() {
                     <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
                       <Select
                         label="Material turi"
-                        data={types.selectData}
+                        searchable
+                        data={materials.all.filter((m) => m.is_active).map((m) => ({ value: String(m.id), label: m.name }))}
                         allowDeselect={false}
-                        {...form.getInputProps(`items.${index}.material_type`)}
+                        {...form.getInputProps(`items.${index}.material_type_id`)}
                         onChange={(v) => {
-                          form.setFieldValue(`items.${index}.material_type`, v ?? 'other')
-                          // Metals are weighed so they can be compared with the act and theory
-                          if (v && METAL_TYPES.includes(v)) form.setFieldValue(`items.${index}.unit`, 'kg')
+                          form.setFieldValue(`items.${index}.material_type_id`, v)
+                          const unit = fixedUnit(v)
+                          if (unit) form.setFieldValue(`items.${index}.unit`, unit)
                         }}
                       />
                       <Select
                         label="O'lchov birligi"
                         data={units.selectData}
                         allowDeselect={false}
-                        disabled={METAL_TYPES.includes(item.material_type)}
-                        description={METAL_TYPES.includes(item.material_type) ? 'Rangli metall — faqat kg' : undefined}
+                        disabled={fixedUnit(item.material_type_id) !== null}
+                        description={fixedUnit(item.material_type_id) ? 'Kabel tarkibidagi material — spravochnik birligida' : undefined}
                         {...form.getInputProps(`items.${index}.unit`)}
                       />
                       <NumberInput label="Topshirilgan miqdor" required min={0} decimalScale={3} thousandSeparator=" " {...form.getInputProps(`items.${index}.handed_over_quantity`)} />

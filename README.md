@@ -46,7 +46,7 @@ xaritadagi demo trassalar shtrixli chiziq bilan ko'rsatiladi va **haqiqiy kabel 
 | `komissiya@demo.aloqa.local` | Texnik komissiya | MGQB-1 |
 | `xavfsizlik@demo.aloqa.local` | Ekspluatatsiya / sanoat xavfsizligi | MGQB-1 |
 | `ombor@demo.aloqa.local` | Ombor moddiy javobgar shaxsi | MGQB-1 |
-| `buxgalter@demo.aloqa.local` | Buxgalteriya | barcha MGQB |
+| `buxgalter@demo.aloqa.local` | Buxgalteriya (xarajatlarni tasdiqlaydi, xarajat spravochniklari) | barcha MGQB |
 | `auditor@demo.aloqa.local` | Auditor (faqat o'qish) | barcha MGQB |
 
 ## Development rejimi
@@ -295,14 +295,37 @@ sun'iy yo'ldosh va gibrid qatlamlar o'chadi.
   qo'lda yozilmaydi; yangi liniyaga faqat faol tur). Tur o'zgarsa, nazariy massa hisob-kitob tarixiga yoziladi.
   Kabel turlari kesimidagi statistika — dashboard, `Hisobotlar → Kabel turlari kesimida` (Excel/CSV) va kabel turlari
   sahifasida; har doim foydalanuvchi ko'rish doirasidagi liniyalar bo'yicha.
-- **Rangli metall (Al, Pb, Cu)**: kg/m qiymati kabel turi bo'yicha (`Reyestr → Kabel turlari va metall tarkibi`), kerak bo'lsa
-  liniya yoki uchastka uchun alohida. Har bir qiymat versiya sifatida kiritiladi va **ikkinchi vakolatli shaxs tasdiqlagach**
-  amalga kiradi; eski versiya o'chirilmaydi. Manba (pasport, normativ, hujjat, o'lchov), kim va qachon kiritgani saqlanadi.
-  Nazariy massa = hisob uzunligi (m) × kg/m, `DECIMAL(12,6)` kg/m va `DECIMAL(16,3)` kg, server tomonida aniq decimal hisob.
-  **`NULL` = noma'lum, `0` = tekshirilgan nol**: noma'lum qiymat hech qachon 0 deb olinmaydi, noma'lum qismi bor jami
-  "to'liq emas" deb ko'rsatiladi. Nazariy, dalolatnoma bo'yicha va omborga qabul qilingan massa — uchta alohida ko'rsatkich,
-  har bir metall bo'yicha farq kg va % da; chegara Sozlamalarda (`METAL_TOLERANCE_PERCENT` standart qiymati). Tarkib tasdiqlanganda
-  yoki uzunlik o'zgarganda nazariy massa snapshot'i hisob-kitob tarixiga yoziladi.
+- **Parallel kabellar**: bitta transheyada yonma-yon yotqizilgan kabellar uchastkada `parallel_cable_count` bilan, har biri
+  alohida yozuv (`parallel_cable_instances`: nomi, turi, tomirlar soni, holati, demontaj holati). Xaritada trassa **bir marta**
+  chiziladi. Ikki uzunlik hech qachon aralashtirilmaydi: **trassa uzunligi** (m/km) va **fizik kabel uzunligi**
+  (kabel-m/kabel-km) = trassa × kabellar soni — qoida bitta joyda, `CableLengthService`da. Demontaj, ombor, metall va xarajat
+  fizik uzunlik bo'yicha. Demontaj topshirig'iga kabellar alohida tanlanadi; bitta kabel olib tashlansa, qolgani joyida qoladi
+  (uchastka "qisman bajarilgan"). Bir kabel bir vaqtda faqat bitta faol topshiriqda bo'ladi. Bajarilgan ish qaysi kabeldan
+  chiqarilgani bilan qayd etiladi. Dashboard: "Jami trassa uzunligi (km)" va "Fizik kabel uzunligi (kabel-km)".
+- **Kabel tarkibidagi materiallar** — spravochnik (`Sozlamalar → Material turlari`): alyuminiy, qo'rg'oshin, mis va administrator
+  qo'shadigan har qanday material (masalan, po'lat zirh) kod o'zgartirmasdan hisob-kitob, hisobot ustunlari va omborga qo'shiladi.
+  1 metrdagi miqdor kabel turi, liniya, uchastka yoki alohida kabel uchun versiya sifatida kiritiladi va **ikkinchi vakolatli
+  shaxs tasdiqlagach** amalga kiradi; eski versiya o'chirilmaydi, manba, kim va qachon kiritgani, amal qilish sanasi saqlanadi.
+  Har bir material uchun qiymat kabel → uchastka → liniya → kabel turi tartibida olinadi (yuqori darajada qayta belgilanmagan
+  material meros bo'ladi). **`NULL` = noma'lum, `0` = tekshirilgan nol**: noma'lum hech qachon 0 deb olinmaydi, noma'lum qismi
+  bor jami "to'liq emas". Nazariy miqdor = fizik kabel uzunligi × 1 metrdagi miqdor (aniq decimal). Nazariy, dalolatnoma
+  bo'yicha va omborga qabul qilingan miqdor — uchta alohida ko'rsatkich, har bir material bo'yicha farq miqdorda va % da.
+  Tarkib, uzunlik, kabellar soni yoki kabel turi o'zgarganda snapshot hisob-kitob tarixiga yoziladi.
+- **Demontaj xarajatlari** (topshiriq sahifasi, `Hisobotlar → Demontaj xarajatlari`): toifa (ish haqi, avtotransport, YoMM,
+  maxsus texnika, asbob-uskunalar, ehtiyot qismlar, sarflov materiallari, xizmat safari/logistika, boshqa — spravochnik),
+  o'lchov birligi, miqdor, birlik narxi; **summa = miqdor × narx serverda** hisoblanadi (`DECIMAL`, valyuta `EXPENSE_CURRENCY`).
+  Jarayon: qoralama → ko'rib chiqish → tasdiqlangan / bekor qilingan; kiritgan yoki yuborgan shaxs tasdiqlay olmaydi, tasdiqlash
+  uchun asos hujjat (tabel/naryad, yo'l varaqasi, yoqilg'i cheki/hisob-faktura, xizmat dalolatnomasi, shartnoma, to'lov hujjati)
+  kerak. Tasdiqlangan yozuv o'zgarmaydi — tuzatish alohida yozuv (manfiy miqdor bilan storno). Taqsimlash: bitta uchastka/kabelga,
+  demontaj qilingan kabel-metrga mutanosib (yangi ish kiritilganda qayta hisoblanadi) yoki qo'lda ulush (yig'indi aniq 100 %;
+  yaxlitlash qoldig'i eng katta ulushga). Joyi aniqlanmagan summa "taqsimlanmagan" deb alohida ko'rsatiladi.
+  **1 kabel-metr tannarxi** = tasdiqlangan xarajat / demontaj qilingan kabel-metr; uzunlik nol yoki noma'lum bo'lsa
+  "hisoblab bo'lmaydi" (hech qachon 0 emas). Summalar faqat `expenses.view` huquqi bilan ko'rinadi (MGQB mas'uli kiritadi,
+  buxgalteriya va rahbariyat tasdiqlaydi, auditor ko'radi); metall va material qiymatlariga qo'shilmaydi.
+- **Xarita fon qatlami**: "Map data not yet available" tile'lari so'ralmaydi — har bir qatlamda tile serverining haqiqiy chuqurligi
+  (`MAP_MAX_NATIVE_ZOOM`, `MAP_SATELLITE_MAX_NATIVE_ZOOM`, ArcGIS uchun hudud bo'yicha avtomatik aniqlash) dan yaqinroqda tile
+  kattalashtiriladi. Tile xatosi, internet yo'qligi, API xatosi va "hududda trassa yo'q" alohida xabar bilan ko'rsatiladi; overlay
+  xatosi fon xaritani yashirmaydi, oldin yuklangan trassalar ko'rinib turadi; bbox so'rovlari debounce va bekor qilish bilan.
 - **Demontajga ruxsat** — xavfsizlik va ekspluatatsiya kelishuvi, naryad-dopusk, murakkab uchastkada mutaxassislar ko'rigi;
   yakunlash — demontaj dalolatnomasi; joyida qoldirish — qaror + hujjat. Dastur ruxsatni o'zi bermaydi.
 - **Vazifalarni ajratish**: natijani yuborgan uni tasdiqlay olmaydi; demontajni bajargan/rahbarlik qilgan materialni qabul qila olmaydi;
@@ -328,8 +351,12 @@ docs/               Implementation plan va qarorlar
 - Interfeys hozircha faqat o'zbek (lotin) tilida; rus tili uchun tuzilma tayyor (`frontend/src/i18n`, `backend/lang`).
 - Geometriya JSON + bbox ustunlarida saqlanadi; juda katta hajmlarda MySQL spatial ustunlariga o'tish
   `GeometryService` va xarita so'rovida bajariladi.
-- Rangli metall tarkibi bitta versiya ichida to'liq to'plam sifatida olinadi (uchastka qiymati alohida metall bo'yicha turdan
-  aralashtirilmaydi) — bu ataylab: noma'lum qiymat yuqori darajadan jimgina meros olinmaydi.
 - Haqiqiy kg/m normativlari yuklanmagan: DEMO qiymatlar namunaviy; ishga tushirishda kabel pasportlari asosida kiritilishi kerak.
+- Kabel-metrga mutanosib xarajat taqsimoti uchastka darajasida; uchastka ko'rsatilmasdan kiritilgan bajarilgan ish (bir nechta
+  uchastkali topshiriqda) taxmin qilinmaydi — unga to'g'ri keladigan summa "taqsimlanmagan" bo'lib qoladi.
+- Xarajatlar bitta valyutada (`EXPENSE_CURRENCY`); valyuta kursi va konvertatsiya yo'q. 1 trassa-metr tannarxi hisoblanmaydi
+  (parallel kabellarda bu ko'rsatkich chalg'itadi) — faqat 1 kabel-metr tannarxi.
+- Mavjud ma'lumotlar migratsiyasida har bir uchastka uchun bitta kabel yaratiladi; parallel kabellar sonini reyestrda
+  qo'lda kiritish kerak.
 - PDF shablonlar (bayonnoma, dalolatnoma) Blade fayllarda — `backend/resources/views/pdf`; tahrirlash uchun UI muharriri yo'q.
 - Bildirishnomalar tizim ichida (bell); e-pochta/SMS yuborish ulanmagan.
