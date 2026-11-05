@@ -12,11 +12,15 @@ use App\Models\CableLine;
 use App\Models\CableMetalComposition;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\DismantlingEstimate;
+use App\Models\DismantlingEstimateVersion;
 use App\Models\DismantlingExpense;
 use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
 use App\Models\GasPipelineAsset;
+use App\Models\HistoricalDismantling;
+use App\Models\HistoricalImportBatch;
 use App\Models\Inspection;
 use App\Models\InspectionItem;
 use App\Models\MaterialItem;
@@ -74,6 +78,10 @@ class AppServiceProvider extends ServiceProvider
             'parallel_cable' => ParallelCableInstance::class,
             'material_type' => MaterialType::class,
             'dismantling_expense' => DismantlingExpense::class,
+            'historical_dismantling' => HistoricalDismantling::class,
+            'historical_import_batch' => HistoricalImportBatch::class,
+            'dismantling_estimate' => DismantlingEstimate::class,
+            'dismantling_estimate_version' => DismantlingEstimateVersion::class,
             'dismantling_expense_category' => DismantlingExpenseCategory::class,
             'measurement_unit' => MeasurementUnit::class,
             'cable_incident_review' => CableIncidentReview::class,

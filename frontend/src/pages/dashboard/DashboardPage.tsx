@@ -1,7 +1,7 @@
 import { BarChart } from '@mantine/charts'
 import { Anchor, Badge, Grid, Group, Paper, Progress, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
 import {
-  IconAlertTriangle, IconBuildingWarehouse, IconClipboardCheck, IconFileAlert, IconListDetails, IconMapOff, IconRuler2,
+  IconAlertTriangle, IconArchive, IconBuildingWarehouse, IconCalculator, IconClipboardCheck, IconFileAlert, IconListDetails, IconMapOff, IconRuler2,
   IconShieldExclamation, IconTool, IconTruckLoading,
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import { KpiTile } from '@/components/common/KpiTile'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ErrorState, PageSkeleton } from '@/components/common/States'
 import { SERIES, SINGLE_SERIES } from '@/lib/chartPalette'
-import { formatCableKm, formatKm, formatMonth, formatNumber, formatPercent, formatQuantity } from '@/lib/format'
+import { formatCableKm, formatKm, formatMoney, formatMonth, formatNumber, formatPercent, formatQuantity } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 
 const km = (metres: string) => Math.round((Number(metres) / 1000) * 100) / 100
@@ -90,6 +90,30 @@ export default function DashboardPage() {
           icon={<IconTruckLoading size={20} />}
           to="/dismantling"
         />
+        <KpiTile
+          label="Oldin demontaj qilingan (tarixiy)"
+          value={formatCableKm(data.balance.historical_m)}
+          hint={data.balance.pending_historical_count > 0 ? `${data.balance.pending_historical_count} ta yozuv tasdiqlanmagan — hisobga olinmagan` : 'Platformagacha, hujjat bilan tasdiqlangan'}
+          icon={<IconArchive size={20} />}
+          tone={data.balance.pending_historical_count > 0 ? 'attention' : 'neutral'}
+          to="/historical"
+        />
+        <KpiTile
+          label="Demontaj uchun qoldiq"
+          value={formatCableKm(data.balance.remaining_m)}
+          hint={`${data.balance.remaining_complete ? 'Joriy mavjud fizik kabel' : "Ayrim uchastkalar uzunligi noma'lum"}; noaniq: ${formatCableKm(data.balance.uncertain_m)}`}
+          icon={<IconRuler2 size={20} />}
+          to="/reports?report=cable_balance"
+        />
+        {data.estimates && (
+          <KpiTile
+            label="Smetalar"
+            value={`${formatNumber(data.estimates.active_count)} faol`}
+            hint={`Tasdiqlangan ${data.estimates.approved_count} ta: ${data.estimates.approved_cost_complete ? '' : '≥ '}${formatMoney(data.estimates.approved_cost_known)} (taxminiy)`}
+            icon={<IconCalculator size={20} />}
+            to="/estimates"
+          />
+        )}
         <KpiTile
           label="Omborga qabul qilingan"
           value={k.materials_received.length === 0 ? '—' : k.materials_received.map((m) => formatQuantity(m.quantity, units.label(m.unit))).join(', ')}

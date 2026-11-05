@@ -51,3 +51,17 @@ export function useMapIncidents(params: { status: string[]; line_id?: number | n
     enabled: enabled && params.status.length > 0,
   })
 }
+
+/** Historical (pre-platform) dismantled parts with a drawn geometry, inside the viewport. */
+export function useMapHistorical(params: { bbox?: string | null; line_id?: number | null }, enabled = true) {
+  return useQuery({
+    queryKey: ['map-historical', params],
+    queryFn: async ({ signal }) =>
+      (await api.get<{ type: 'FeatureCollection'; features: import('@/api/types').HistoricalFeature[] }>('/historical-dismantlings/features', {
+        params: cleanParams({ bbox: params.bbox, cable_line_id: params.line_id }),
+        signal,
+      })).data.features,
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}

@@ -25,3 +25,6 @@ export const INCIDENT_STYLE: Record<IncidentStatus, IncidentStyle> = {
 
 /** Dark outline under every incident line, so it stands apart from the status-coloured cable routes. */
 export const INCIDENT_OUTLINE = '#1f2933'
+
+/** Parts dismantled before the platform: muted and dashed, drawn over the route they were taken from. */
+export const HISTORICAL_COLOR = '#5c636e'

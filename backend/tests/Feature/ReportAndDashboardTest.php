@@ -43,7 +43,8 @@ class ReportAndDashboardTest extends FeatureTestCase
         $this->assertEqualsCanonicalizing([
             'by_organization', 'by_cable_type', 'registry', 'inventory_results', 'dismantling_plan_fact', 'materials',
             'metal_content', 'metal_balance', 'incomplete_documents', 'hazardous_segments', 'left_in_place',
-            'incidents', 'incident_metals', 'dismantling_costs',
+            'incidents', 'incident_metals', 'dismantling_costs', 'estimates', 'warehouse_forecast', 'estimate_vs_fact',
+            'historical_dismantlings', 'cable_balance',
         ], $keys);
         // Without expenses.view the cost report is not offered
         $this->login($this->user('at_service', $own));

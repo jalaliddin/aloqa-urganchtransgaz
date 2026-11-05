@@ -62,6 +62,12 @@ class ParallelCableInstance extends Model
         return $this->belongsToMany(DismantlingOrder::class, 'dismantling_order_cables')->withTimestamps();
     }
 
+    /** Historical dismantling and other reductions of this cable (before the platform). */
+    public function historicalDismantlings(): HasMany
+    {
+        return $this->hasMany(HistoricalDismantling::class);
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(DismantlingEvent::class);

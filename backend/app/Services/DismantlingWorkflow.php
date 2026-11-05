@@ -493,11 +493,17 @@ final class DismantlingWorkflow
                 throw ValidationException::withMessages(['segments' => ["Demontaji yakunlangan uchastka: {$segment->code}"]]);
             }
 
+            // Planned cable metres: what is left of each chosen cable (historical dismantling and documented losses
+            // are not planned again); the route per cable when a length is unknown; or the value given explicitly
+            $remaining = app(CableBalanceService::class)->forCables($cables->each(fn ($c) => $c->setRelation('segment', $segment)));
+            $left = collect($remaining)->pluck('remaining_m');
+
             return [
                 'segment' => $segment,
                 'cables' => $cables,
-                // Planned cable metres: the route of each chosen cable unless given explicitly
-                'planned_length_m' => (string) ($row['planned_length_m'] ?? $this->lengths->forCables($segment, $cables->count()) ?? '0'),
+                'planned_length_m' => (string) ($row['planned_length_m']
+                    ?? ($left->contains(null) ? $this->lengths->forCables($segment, $cables->count()) : Decimal::sum($left))
+                    ?? '0'),
             ];
         })->values();
     }
@@ -633,25 +639,29 @@ final class DismantlingWorkflow
     }
 
     /** More taken out of one cable than its route length is flagged — the rest must belong to another cable. */
+    /**
+     * The cable cannot give more than it has: extracted now + historical dismantling + recorded losses
+     * above its recorded length means something is counted twice or belongs to the other cable.
+     */
     private function checkCableExtraction(ParallelCableInstance $cable): void
     {
-        $route = $this->lengths->perCable($cable->segment);
-        if ($route === null) {
+        $row = app(CableBalanceService::class)->forCables(collect([$cable->loadMissing('segment')]))[$cable->id];
+        if ($row['baseline_m'] === null) {
             return;
         }
+        $taken = Decimal::sum([$row['platform_m'], $row['historical_m'], $row['other_m'], $row['theft_m']]);
 
-        $extracted = Decimal::sum($cable->events()
-            ->where('type', DismantlingEventType::Progress->value)
-            ->whereHas('order', fn ($q) => $q->where('status', '!=', DismantlingOrderStatus::Cancelled->value))
-            ->pluck('extracted_length_m'));
-
-        if (Decimal::of($extracted)->isGreaterThan(Decimal::of($route))
-            && Decimal::exceedsTolerance($route, $extracted, (float) config('aloqa.tolerance.length_m'), (float) config('aloqa.tolerance.length_percent'))) {
+        if (Decimal::of($row['overrun_m'])->isPositive()
+            && Decimal::exceedsTolerance($row['baseline_m'], $taken, (float) config('aloqa.tolerance.length_m'), (float) config('aloqa.tolerance.length_percent'))) {
             $this->alerts->raise(
                 AlertType::LengthDiscrepancy,
-                sprintf('%s, %s: chiqarilgan uzunlik (%s) kabel uzunligidan (%s) ortiq. Boshqa parallel kabelga tegishli qism bo\'lishi mumkin — tekshirish talab qilinadi.', $cable->segment->code, $cable->displayName(), Format::metres($extracted), Format::metres($route)),
+                sprintf(
+                    "%s, %s: chiqarilgan (%s), avval tarixiy demontaj qilingan (%s) va yo'qotilgan (%s) jami kabel uzunligidan (%s) ortiq. Boshqa parallel kabelga tegishli qism yoki takroriy hisob bo'lishi mumkin — tekshirish talab qilinadi.",
+                    $cable->segment->code, $cable->displayName(), Format::metres($row['platform_m']), Format::metres(Decimal::sum([$row['historical_m'], $row['other_m']])),
+                    Format::metres($row['theft_m']), Format::metres($row['baseline_m']),
+                ),
                 $cable,
-                data: ['route_length_m' => $route, 'extracted_length_m' => $extracted],
+                data: ['route_length_m' => $row['baseline_m'], 'extracted_length_m' => $row['platform_m'], 'historical_m' => $row['historical_m'], 'theft_m' => $row['theft_m']],
                 organizationId: $cable->segment->organization_id,
                 fingerprintSuffix: 'cable_progress',
             );
@@ -661,8 +671,20 @@ final class DismantlingWorkflow
     private function checkCompletedLength(DismantlingOrder $order): void
     {
         // Cable metres of the cables in the order (a parallel cable left in the ground is not expected out)
-        $cables = $order->cables()->with('segment')->get()->groupBy('cable_segment_id');
-        $book = Decimal::sum($cables->map(fn ($group) => $this->lengths->forCables($group->first()->segment, $group->count())));
+        // Expected: what each cable had before this order (recorded − historical − losses − other orders)
+        $cables = $order->cables()->with('segment')->get();
+        $rows = app(CableBalanceService::class)->forCables($cables);
+        $own = $order->events()->where('type', DismantlingEventType::Progress->value)->whereNotNull('parallel_cable_instance_id')
+            ->get(['parallel_cable_instance_id', 'extracted_length_m'])->groupBy('parallel_cable_instance_id');
+        $book = Decimal::sum($cables->map(function ($c) use ($rows, $own) {
+            $r = $rows[$c->id];
+            if ($r['baseline_m'] === null) {
+                return '0';
+            }
+            $before = Decimal::diff(Decimal::diff($r['baseline_m'], Decimal::sum([$r['historical_m'], $r['other_m'], $r['theft_m'], $r['platform_m']])), '0');
+
+            return Decimal::sum([$before, Decimal::sum(($own[$c->id] ?? collect())->pluck('extracted_length_m'))]);
+        }));
 
         if (Decimal::exceedsTolerance($book, $order->actual_length_m, (float) config('aloqa.tolerance.length_m'), (float) config('aloqa.tolerance.length_percent'))) {
             $this->alerts->raise(

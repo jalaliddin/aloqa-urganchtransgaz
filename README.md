@@ -46,7 +46,7 @@ xaritadagi demo trassalar shtrixli chiziq bilan ko'rsatiladi va **haqiqiy kabel 
 | `komissiya@demo.aloqa.local` | Texnik komissiya | MGQB-1 |
 | `xavfsizlik@demo.aloqa.local` | Ekspluatatsiya / sanoat xavfsizligi | MGQB-1 |
 | `ombor@demo.aloqa.local` | Ombor moddiy javobgar shaxsi | MGQB-1 |
-| `buxgalter@demo.aloqa.local` | Buxgalteriya (xarajatlarni tasdiqlaydi, xarajat spravochniklari) | barcha MGQB |
+| `buxgalter@demo.aloqa.local` | Buxgalteriya (xarajatlarni tasdiqlaydi, smeta narxlarini tekshiradi, xarajat spravochniklari) | barcha MGQB |
 | `auditor@demo.aloqa.local` | Auditor (faqat o'qish) | barcha MGQB |
 
 ## Development rejimi
@@ -322,6 +322,32 @@ sun'iy yo'ldosh va gibrid qatlamlar o'chadi.
   **1 kabel-metr tannarxi** = tasdiqlangan xarajat / demontaj qilingan kabel-metr; uzunlik nol yoki noma'lum bo'lsa
   "hisoblab bo'lmaydi" (hech qachon 0 emas). Summalar faqat `expenses.view` huquqi bilan ko'rinadi (MGQB mas'uli kiritadi,
   buxgalteriya va rahbariyat tasdiqlaydi, auditor ko'radi); metall va material qiymatlariga qo'shilmaydi.
+- **Kabel qoldig'i (ledger)** — yagona `CableBalanceService`; hisoblagich sifatida saqlanmaydi, har safar manba yozuvlardan
+  har bir parallel kabel bo'yicha hisoblanadi: boshlang'ich (trassa uzunligi) − tasdiqlangan tarixiy demontaj − platformadagi
+  demontaj − hujjat bilan tasdiqlangan o'g'irlik/yo'qotish − boshqa asoslangan kamaytirish = joyida mavjud; joyida qoldirilgan
+  kabelda demontaj uchun qoldiq 0. Tasdiqlanmagan yozuvlar, gumon/kamomad, kabelga biriktirilmagan miqdor va ortiqcha chegirma —
+  "noaniq" ustunida, qoldiqdan ayirilmaydi. Liniya sahifasida "Kabel qoldig'i" tabi, `Hisobotlar → Kabel qoldig'i balansi`
+  (trassa-m va kabel-m alohida). Yangi demontaj topshirig'i rejasi ham qoldiq bo'yicha (avval olingan kabel qayta rejalashtirilmaydi).
+- **Tarixiy demontaj reyestri** (`/historical`): platformagacha demontaj qilingan yoki boshqa sabab bilan yo'q bo'lgan kabel qismlari,
+  har bir kabel nusxasi bo'yicha: sana (yoki oy/yil aniqligida, yoki "noma'lum"), trassa bo'ylab oraliq, trassa-m va kabel-m, xaritadagi
+  geometriya, bajaruvchi/manba, dalolatnoma, buyruq, ombor hujjati. Holat: hujjatlari to'liq emas → tasdiq kutilmoqda → tasdiqlangan /
+  rad etilgan. Qoldiqqa faqat tasdiqlangan va uzunligi ma'lum yozuv ta'sir qiladi; tasdiqlash — boshqa shaxs (`historical.approve`),
+  asos hujjat bilan. Shu kabelda oraliq ustma-ust tushsa yoki dalolatnoma takrorlansa — "tekshiruv talab qiladi" va ogohlantirish;
+  kabel uzunligidan ortiq chegirma rad etiladi. Tasdiqlangan yozuv faqat sabab + hujjat bilan qayta ko'rib chiqiladi (audit).
+  Excel shabloni bo'yicha ommaviy import: avval tekshirish (saqlanmaydi), keyin import; har bir satr — qabul / rad / tekshiruv.
+  Xaritada alohida "Tarixiy demontaj qatlami" (kulrang shtrix), faol trassa o'zgarmaydi.
+- **Demontaj smetalari va prognoz** (`/estimates`): demontajdan oldin liniya, uchastka, kabel yoki butun MGQB bo'yicha taxminiy hisob —
+  faqat qoldiq kabel bo'yicha. Ikki mustaqil qism: (1) xarajat satrlari — toifa, birlik, miqdor (qo'lda yoki tasdiqlangan norma ×
+  kabel-m/trassa-m, formula va manbasi bilan), birlik narxi (manbasi va sanasi bilan; kiritilmagan narx "narx kiritilmagan", 0 emas),
+  toifa bo'yicha va jami summa, 1 fizik kabel-metr xarajati; (2) omborga topshirish prognozi — kabel (butun) va har bir material
+  bo'yicha nazariy miqdor, foydalanuvchi kiritgan qaytarish %, buxgalteriya bahosi bo'lsa qiymat. Sof natija faqat ikkala tomon to'liq
+  baholangan, narxlar tekshirilgan va bir valyutada bo'lsa alohida ko'rsatiladi (kabel butun va tarkibidagi metall birga baholanmaydi).
+  Jarayon: qoralama → tekshiruvda (texnik tekshiruv — AT xizmati/komissiya, narx tekshiruvi — buxgalteriya; tayyorlovchidan boshqa
+  shaxslar) → tasdiqlangan (rahbariyat) yoki qaytarilgan. Hisob-kitob snapshot sifatida saqlanadi: tasdiqlangan versiya keyingi reyestr,
+  tarkib yoki narx o'zgarishida o'zgarmaydi; yangi hisob — yangi versiya. Variantlar alohida smetalar, taqqoslash sahifasi bor.
+  Smetaga demontaj topshiriqlari bog'lanadi — "Smeta va fakt" (xarajat, kabel-m, dalolatnoma va ombor miqdori, farq sababi).
+  PDF/Excel eksport "SMETA / TAXMINIY HISOB-KITOB" belgisi, versiya, sana, manbalar, ogohlantirishlar va imzo maydonlari bilan.
+  Hisobotlar: smetalar, omborga topshirish prognozi va fakt, smeta va fakt taqqoslash.
 - **Xarita fon qatlami**: "Map data not yet available" tile'lari so'ralmaydi — har bir qatlamda tile serverining haqiqiy chuqurligi
   (`MAP_MAX_NATIVE_ZOOM`, `MAP_SATELLITE_MAX_NATIVE_ZOOM`, ArcGIS uchun hudud bo'yicha avtomatik aniqlash) dan yaqinroqda tile
   kattalashtiriladi. Tile xatosi, internet yo'qligi, API xatosi va "hududda trassa yo'q" alohida xabar bilan ko'rsatiladi; overlay
@@ -358,5 +384,9 @@ docs/               Implementation plan va qarorlar
   (parallel kabellarda bu ko'rsatkich chalg'itadi) — faqat 1 kabel-metr tannarxi.
 - Mavjud ma'lumotlar migratsiyasida har bir uchastka uchun bitta kabel yaratiladi; parallel kabellar sonini reyestrda
   qo'lda kiritish kerak.
+- Tarixiy demontaj geometriyasi faol trassani kesmaydi: olib tashlangan qism alohida qatlamda trassa ustiga chiziladi (parallel kabel
+  qolgan bo'lsa trassa baribir faol). Platformadagi bajarilgan ish yozuvlarida trassa oralig'i yo'q, shuning uchun tarixiy va
+  platforma demontajining ustma-ust tushishi oraliq bo'yicha emas, kabel uzunligi (sig'im) bo'yicha nazorat qilinadi.
+- Smetadagi normalar va narxlar foydalanuvchi kiritadi; tizimda normativ baza yo'q va narx o'ylab topilmaydi.
 - PDF shablonlar (bayonnoma, dalolatnoma) Blade fayllarda — `backend/resources/views/pdf`; tahrirlash uchun UI muharriri yo'q.
 - Bildirishnomalar tizim ichida (bell); e-pochta/SMS yuborish ulanmagan.

@@ -2,10 +2,7 @@ import {
   Alert, Badge, Box, Button, Drawer, FileInput, Group, Menu, Modal, Paper, Popover, ScrollArea, Select, Stack, Table, Text, TextInput,
 } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
-import {
-  IconAdjustments, IconAlertTriangle, IconDeviceFloppy, IconDots, IconDownload, IconMapPinOff, IconPencil, IconPlus, IconShieldExclamation, IconTrash,
-  IconUpload, IconX,
-} from '@tabler/icons-react'
+import { IconAdjustments, IconAlertTriangle, IconArchive, IconDeviceFloppy, IconDots, IconDownload, IconMapPinOff, IconPencil, IconPlus, IconShieldExclamation, IconTrash, IconUpload, IconX } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, downloadFile } from '@/api/client'
@@ -19,7 +16,7 @@ import { CableMap } from '@/components/map/CableMap'
 import { MapLegend } from '@/components/map/MapLegend'
 import type { ColorMode } from '@/components/map/mapColors'
 import { SelectedLinePanel } from '@/components/map/SelectedLinePanel'
-import { cleanParams, useMapFeatures, useMapIncidents, useMissingGeometry } from '@/components/map/useMapFeatures'
+import { cleanParams, useMapFeatures, useMapHistorical, useMapIncidents, useMissingGeometry } from '@/components/map/useMapFeatures'
 import { IncidentLayerFilter } from '@/components/incidents/IncidentLayerFilter'
 import { SelectedIncidentPanel } from '@/components/incidents/SelectedIncidentPanel'
 import { INCIDENT_MAP_STATUSES } from '@/components/map/incidentStyle'
@@ -33,7 +30,7 @@ interface EditState {
   drawToken: number
 }
 
-const MAP_RESERVED = ['selected', 'segment', 'view', 'page', 'per_page', 'tab', 'color', 'edit', 'incidents', 'incident']
+const MAP_RESERVED = ['selected', 'segment', 'view', 'page', 'per_page', 'tab', 'color', 'edit', 'incidents', 'incident', 'historical']
 
 const INCIDENT_CHOICES: IncidentStatus[] = ['confirmed', 'suspected', 'shortage', 'dismissed']
 
@@ -70,6 +67,9 @@ export default function MapPage() {
   const missing = useMissingGeometry(filters)
   const setIncidentStatuses = (next: IncidentStatus[]) => setParam('incidents', next.length === 0 ? 'none' : next.join(','))
   const incidents = useMapIncidents({ status: incidentStatuses, bbox: filtered ? null : bbox }, filtered || bbox !== null)
+  // Historical (pre-platform) dismantling layer: on by default for users who may see it
+  const showHistorical = can('historical.view') && getParam('historical') !== '0'
+  const historical = useMapHistorical({ bbox: filtered ? null : bbox }, showHistorical && (filtered || bbox !== null))
 
   // The line selected on arrival (e.g. "Xaritada" from the registry) is loaded regardless of the viewport
   const [initialLineId] = useState(selectedLineId)
@@ -197,6 +197,7 @@ export default function MapPage() {
           setParam('segment', p.segment_id)
         }}
         incidents={incidents.data}
+        historical={showHistorical ? historical.data : undefined}
         selectedIncidentId={selectedIncidentId}
         onSelectIncident={(p) => {
           setParam('selected', null)
@@ -279,6 +280,17 @@ export default function MapPage() {
                   </Popover.Dropdown>
                 </Popover>
               )}
+              {can('historical.view') && (
+                <Button
+                  size="xs"
+                  variant={showHistorical ? 'light' : 'white'}
+                  leftSection={<IconArchive size={14} />}
+                  aria-pressed={showHistorical}
+                  onClick={() => setParam('historical', showHistorical ? '0' : null)}
+                >
+                  Tarixiy demontaj qatlami
+                </Button>
+              )}
             </>
           )}
         </Group>
@@ -290,12 +302,12 @@ export default function MapPage() {
               {filterPanel}
             </Paper>
             <Box style={{ pointerEvents: 'auto', flexShrink: 0, maxHeight: '60%', overflowY: 'auto' }}>
-              <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} incidentStatuses={incidentStatuses} />
+              <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} incidentStatuses={incidentStatuses} showHistorical={showHistorical} />
             </Box>
           </Stack>
         ) : (
           <Box pos="absolute" bottom={24} left={10} style={{ zIndex: 500 }}>
-            <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} defaultOpened={false} incidentStatuses={incidentStatuses} />
+            <MapLegend mode={colorBy} onModeChange={(m) => setParam('color', m)} defaultOpened={false} incidentStatuses={incidentStatuses} showHistorical={showHistorical} />
           </Box>
         )}
 

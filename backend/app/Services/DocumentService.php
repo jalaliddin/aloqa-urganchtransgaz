@@ -13,6 +13,7 @@ use App\Models\CableType;
 use App\Models\DismantlingExpense;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
+use App\Models\HistoricalDismantling;
 use App\Models\Inspection;
 use App\Models\InspectionItem;
 use App\Models\MaterialReceipt;
@@ -39,6 +40,7 @@ final class DocumentService
         'cable_type' => ['model' => CableType::class, 'ability' => 'attachDocuments'],
         'cable_incident' => ['model' => CableIncident::class, 'ability' => 'attachDocuments'],
         'dismantling_expense' => ['model' => DismantlingExpense::class, 'ability' => 'attachDocuments'],
+        'historical_dismantling' => ['model' => HistoricalDismantling::class, 'ability' => 'attachDocuments'],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -54,7 +56,7 @@ final class DocumentService
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'bin');
         $path = $file->storeAs('documents/'.now()->format('Y/m'), Str::uuid()->toString().'.'.$extension, $disk);
 
-        return Document::query()->create([
+        $document = Document::query()->create([
             'organization_id' => $this->organizationIdFor($attachable),
             'documentable_type' => $attachable->getMorphClass(),
             'documentable_id' => $attachable->getKey(),
@@ -72,6 +74,17 @@ final class DocumentService
             'sha256' => hash_file('sha256', $file->getRealPath()),
             'uploaded_by' => $user->id,
         ]);
+        $this->documentsChanged($attachable);
+
+        return $document;
+    }
+
+    /** Records whose status depends on their documents follow them at once. */
+    private function documentsChanged(?Model $attachable): void
+    {
+        if ($attachable instanceof HistoricalDismantling) {
+            app(HistoricalDismantlingService::class)->refreshStatus($attachable);
+        }
     }
 
     public function download(Document $document, User $user): StreamedResponse
@@ -90,6 +103,7 @@ final class DocumentService
     {
         $document->update(['voided_at' => now(), 'voided_by' => $user->id, 'void_reason' => $reason]);
         $this->audit->log('document_voided', $document, null, null, $reason);
+        $this->documentsChanged($document->documentable);
 
         return $document;
     }

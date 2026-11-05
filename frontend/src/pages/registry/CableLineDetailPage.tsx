@@ -21,6 +21,7 @@ import { useMapFeatures } from '@/components/map/useMapFeatures'
 import { AuditTable } from '@/pages/audit/AuditTable'
 import { formatCableKm, formatDate, formatDateTime, formatLength, formatMoney } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
+import { LineBalanceTab } from './LineBalanceTab'
 import { LineIncidentsTab } from './LineIncidentsTab'
 import { LineMetalTab } from './LineMetalTab'
 import { ParallelCableModal } from './ParallelCableModal'
@@ -97,6 +98,7 @@ export default function CableLineDetailPage() {
         <Tabs.List mb="md">
           <Tabs.Tab value="overview">Umumiy</Tabs.Tab>
           <Tabs.Tab value="segments">Uchastkalar ({line.segments?.length ?? 0})</Tabs.Tab>
+          <Tabs.Tab value="balance">Kabel qoldig'i</Tabs.Tab>
           <Tabs.Tab value="map">Xarita</Tabs.Tab>
           <Tabs.Tab value="metal">Rangli metall</Tabs.Tab>
           {can('incidents.view') && <Tabs.Tab value="incidents">O'g'irlik va kamomad</Tabs.Tab>}
@@ -330,6 +332,10 @@ export default function CableLineDetailPage() {
               </Table>
             </Table.ScrollContainer>
           </Paper>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="balance">
+          <LineBalanceTab line={line} />
         </Tabs.Panel>
 
         <Tabs.Panel value="map">

@@ -8,11 +8,13 @@ use App\Http\Controllers\Api\CableLineController;
 use App\Http\Controllers\Api\CableSegmentController;
 use App\Http\Controllers\Api\CableTypeController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DismantlingEstimateController;
 use App\Http\Controllers\Api\DismantlingExpenseController;
 use App\Http\Controllers\Api\DismantlingOrderController;
 use App\Http\Controllers\Api\DocumentController;
 use App\Http\Controllers\Api\ExpenseDictionaryController;
 use App\Http\Controllers\Api\GasPipelineController;
+use App\Http\Controllers\Api\HistoricalDismantlingController;
 use App\Http\Controllers\Api\InspectionController;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\MaterialController;
@@ -105,6 +107,44 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('expenses/{expense}/return', [DismantlingExpenseController::class, 'returnToDraft']);
     Route::post('expenses/{expense}/cancel', [DismantlingExpenseController::class, 'cancel']);
     Route::post('expenses/{expense}/corrections', [DismantlingExpenseController::class, 'correct']);
+    // Historical (pre-platform) dismantling and the remaining-cable ledger
+    Route::get('historical-dismantlings', [HistoricalDismantlingController::class, 'index']);
+    Route::post('historical-dismantlings', [HistoricalDismantlingController::class, 'store']);
+    Route::get('historical-dismantlings/template', [HistoricalDismantlingController::class, 'template'])->middleware('throttle:exports');
+    Route::post('historical-dismantlings/import', [HistoricalDismantlingController::class, 'import'])->middleware('throttle:uploads');
+    Route::get('historical-dismantlings/features', [HistoricalDismantlingController::class, 'features']);
+    Route::get('historical-dismantlings/{historical}', [HistoricalDismantlingController::class, 'show'])->name('historical.show');
+    Route::put('historical-dismantlings/{historical}', [HistoricalDismantlingController::class, 'update']);
+    Route::post('historical-dismantlings/{historical}/approve', [HistoricalDismantlingController::class, 'approve']);
+    Route::post('historical-dismantlings/{historical}/reject', [HistoricalDismantlingController::class, 'reject']);
+    Route::post('historical-dismantlings/{historical}/revise', [HistoricalDismantlingController::class, 'revise']);
+    Route::get('cable-lines/{cableLine}/balance', [HistoricalDismantlingController::class, 'lineBalance']);
+
+    // Pre-dismantling estimates and the warehouse forecast
+    Route::get('estimates', [DismantlingEstimateController::class, 'index']);
+    Route::post('estimates', [DismantlingEstimateController::class, 'store']);
+    Route::get('estimates-compare', [DismantlingEstimateController::class, 'compare']);
+    Route::put('estimate-lines/{line}', [DismantlingEstimateController::class, 'updateLine']);
+    Route::delete('estimate-lines/{line}', [DismantlingEstimateController::class, 'destroyLine']);
+    Route::put('estimate-recovery/{recovery}', [DismantlingEstimateController::class, 'updateRecovery']);
+    Route::get('estimates/{estimate}', [DismantlingEstimateController::class, 'show']);
+    Route::post('estimates/{estimate}/versions', [DismantlingEstimateController::class, 'newVersion']);
+    Route::put('estimates/{estimate}/orders', [DismantlingEstimateController::class, 'linkOrders']);
+    Route::put('estimates/{estimate}/variance-notes', [DismantlingEstimateController::class, 'varianceNote']);
+    Route::get('estimates/{estimate}/plan-vs-fact', [DismantlingEstimateController::class, 'planVsFact']);
+    Route::scopeBindings()->group(function (): void {
+        Route::put('estimates/{estimate}/versions/{version}', [DismantlingEstimateController::class, 'updateVersion']);
+        Route::post('estimates/{estimate}/versions/{version}/calculate', [DismantlingEstimateController::class, 'calculate']);
+        Route::post('estimates/{estimate}/versions/{version}/lines', [DismantlingEstimateController::class, 'storeLine']);
+        Route::post('estimates/{estimate}/versions/{version}/submit', [DismantlingEstimateController::class, 'submit']);
+        Route::post('estimates/{estimate}/versions/{version}/technical-check', [DismantlingEstimateController::class, 'checkTechnical']);
+        Route::post('estimates/{estimate}/versions/{version}/price-check', [DismantlingEstimateController::class, 'checkPrices']);
+        Route::post('estimates/{estimate}/versions/{version}/approve', [DismantlingEstimateController::class, 'approve']);
+        Route::post('estimates/{estimate}/versions/{version}/return', [DismantlingEstimateController::class, 'returnVersion']);
+        Route::post('estimates/{estimate}/versions/{version}/variant', [DismantlingEstimateController::class, 'variant']);
+        Route::get('estimates/{estimate}/versions/{version}/export', [DismantlingEstimateController::class, 'export'])->middleware('throttle:exports');
+    });
+
     Route::get('expense-categories', [ExpenseDictionaryController::class, 'categories']);
     Route::post('expense-categories', [ExpenseDictionaryController::class, 'storeCategory']);
     Route::put('expense-categories/{category}', [ExpenseDictionaryController::class, 'updateCategory']);

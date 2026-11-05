@@ -25,6 +25,7 @@ use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
+use App\Models\DismantlingEstimate;
 use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
@@ -37,8 +38,10 @@ use App\Models\User;
 use App\Services\CableRegistryService;
 use App\Services\DismantlingWorkflow;
 use App\Services\DocumentService;
+use App\Services\EstimateService;
 use App\Services\ExpenseService;
 use App\Services\GeometryService;
+use App\Services\HistoricalDismantlingService;
 use App\Services\IncidentService;
 use App\Services\InspectionService;
 use App\Services\MaterialService;
@@ -98,6 +101,8 @@ class DemoSeeder extends Seeder
 
         $this->runWorkflows($registry, $inspections, $dismantling, $materials, $documents, $lines);
         $this->createIncidents($incidents, $documents, $lines);
+        $this->createHistorical($documents, $lines);
+        $this->createEstimates($lines);
 
         Auth::guard('web')->logout();
         $this->command?->info('DEMO ma\'lumotlar yaratildi. Parol: '.$this->password());
@@ -359,6 +364,112 @@ class DemoSeeder extends Seeder
                 $service->approve($expense, $this->users['buxgalter'], 'DEMO: hujjat bilan solishtirildi.');
             }
         }
+    }
+
+    /**
+     * Dismantling done before the platform: approved (with a drawn part for the map's historical layer),
+     * waiting for approval, and one whose date and length are unknown (never guessed).
+     *
+     * @param  array<string, CableLine>  $lines
+     */
+    private function createHistorical(DocumentService $documents, array $lines): void
+    {
+        $service = app(HistoricalDismantlingService::class);
+        $geometry = app(GeometryService::class);
+        $records = [];
+
+        // L8 (two cables): the reserve cable was removed over the first part of segment 1 in 2019
+        $segment = $lines['L8']->segments()->orderBy('sequence')->with('cables')->firstOrFail();
+        $part = ['type' => 'LineString', 'coordinates' => array_slice($segment->geometry['coordinates'], 0, 2)];
+        $length = (string) round((float) $geometry->lengthMeters($part));
+        $this->actAs('at');
+        $records['approved'] = $service->create([
+            'cable_segment_id' => $segment->id, 'parallel_cable_instance_id' => $segment->cables[1]->id,
+            'dismantled_on' => '2019-04-01', 'date_precision' => 'month', 'from_m' => 0, 'to_m' => $length, 'physical_length_m' => $length,
+            'geometry' => $part, 'geometry_source' => 'demo', 'executor' => 'DEMO MGQB-2 brigadasi', 'information_source' => 'DEMO arxiv buyrug\'i',
+            'act_number' => 'DEMO-TD-2019-04', 'act_date' => '2019-04-28', 'order_number' => 'DEMO-B-2019-61', 'order_date' => '2019-03-20',
+            'warehouse_document' => 'DEMO OK-2019-117', 'notes' => 'DEMO: zaxira kabelning bir qismi platformagacha olingan; asosiy kabel joyida.',
+        ], $this->users['at']);
+
+        // L1: part of a segment, documents attached, waiting for a second person
+        $segment = $lines['L1']->segments()->orderBy('sequence')->with('cables')->firstOrFail();
+        $records['pending'] = $service->create([
+            'cable_segment_id' => $segment->id, 'parallel_cable_instance_id' => $segment->cables[0]->id,
+            'dismantled_on' => '2016-01-01', 'date_precision' => 'year', 'physical_length_m' => '120',
+            'information_source' => 'DEMO buxgalteriya hisobdan chiqarish dalolatnomasi', 'act_number' => 'DEMO-HCh-2016-3',
+        ], $this->users['at']);
+
+        // L6: told by a former employee — no date, no length, no documents
+        $segment = $lines['L6']->segments()->orderBy('sequence')->with('cables')->firstOrFail();
+        $records['unknown'] = $service->create([
+            'cable_segment_id' => $segment->id, 'parallel_cable_instance_id' => $segment->cables[0]->id,
+            'date_precision' => 'unknown', 'information_source' => 'DEMO: sobiq xodim ma\'lumoti, hujjat izlanmoqda',
+        ], $this->users['at']);
+
+        $this->attach($documents, $records['approved'], DocumentType::DismantlingAct, 'DEMO 2019 demontaj dalolatnomasi (skan)', 'at');
+        $this->attach($documents, $records['pending'], DocumentType::WriteOff, 'DEMO hisobdan chiqarish dalolatnomasi', 'at');
+        $this->actAs('rahbar');
+        $service->approve($records['approved']->refresh(), $this->users['rahbar'], null);
+        foreach ($records as $record) {
+            $record->forceFill(['is_demo' => true])->saveQuietly();
+        }
+    }
+
+    /**
+     * Estimate A (whole line 2, approved after technical and price checks) and its variant B (one segment, draft).
+     *
+     * @param  array<string, CableLine>  $lines
+     */
+    private function createEstimates(array $lines): void
+    {
+        $service = app(EstimateService::class);
+        $category = DismantlingExpenseCategory::query()->pluck('id', 'code');
+        $unit = MeasurementUnit::query()->pluck('id', 'code');
+        $line = $lines['L2'];
+
+        $this->actAs('mgqb1');
+        $estimate = $service->create([
+            'title' => 'DEMO: '.$line->registry_number.' liniyasini demontaj qilish', 'variant_label' => 'A: butun liniya',
+            'organization_id' => $line->organization_id, 'selection' => ['line_ids' => [$line->id]],
+            'description' => 'DEMO smeta — narxlar namunaviy, haqiqiy tarif emas.',
+        ], $this->users['mgqb1']);
+        $version = $estimate->currentVersion;
+        foreach ([
+            ['labour', 'man_day', 'Brigada ish haqi (4 kishi)', 'per_physical_metre', '0.0040', null, '320000', 'DEMO norma: 1 kishi-kun / 250 kabel-m'],
+            ['vehicle', 'trip', "Kabel g'altaklarini omborga tashish", 'manual', null, '8', '450000', null],
+            ['machinery', 'machine_hour', 'Ekskavator', 'per_route_metre', '0.0060', null, '380000', 'DEMO norma: 1 mashina-soat / 166 trassa-m'],
+            ['fuel', 'litre', "Dizel yoqilg'isi", 'manual', null, '240', null, null],
+        ] as $i => [$code, $u, $text, $method, $norm, $qty, $price, $normSource]) {
+            $service->saveLine($version, [
+                'category_id' => $category[$code], 'unit_id' => $unit[$u], 'description' => $text, 'quantity_method' => $method,
+                'norm_value' => $norm, 'norm_source' => $normSource, 'quantity' => $qty, 'unit_price' => $price,
+                'price_source' => $price ? 'DEMO tarif, 2026' : null, 'price_date' => $price ? now()->startOfYear()->toDateString() : null, 'sort_order' => $i,
+            ]);
+        }
+        // Fuel price not known yet: shown as "narx kiritilmagan" — then entered before submission
+        $fuel = $version->lines()->where('category_id', $category['fuel'])->first();
+        $service->saveLine($version, ['unit_price' => '11800', 'price_source' => 'DEMO yoqilg\'i cheki o\'rtachasi', 'price_date' => now()->toDateString()], $fuel);
+        $copper = $version->recovery()->whereHas('materialType', fn ($q) => $q->where('code', 'copper'))->first();
+        $service->updateRecovery($copper, ['expected_recovery_percent' => '95', 'unit_price' => '85000', 'price_source' => 'DEMO buxgalteriya bahosi', 'price_date' => now()->toDateString()]);
+
+        $service->submit($version->refresh(), $this->users['mgqb1']);
+        $this->actAs('at');
+        $service->checkTechnical($version->refresh(), $this->users['at'], 'DEMO: uzunlik va kabellar soni reyestr bilan solishtirildi.');
+        $this->actAs('buxgalter');
+        $service->checkPrices($version->refresh(), $this->users['buxgalter'], 'DEMO: tariflar namunaviy.');
+        $this->actAs('rahbar');
+        $service->approve($version->refresh(), $this->users['rahbar'], 'DEMO: rahbariyatga taqdim etildi.');
+        $order = DismantlingOrder::query()->where('cable_line_id', $line->id)->first();
+        if ($order) {
+            $estimate->orders()->sync([$order->id]);
+        }
+
+        // Variant B: only the first segment, still a draft
+        $this->actAs('mgqb1');
+        $variant = $service->copyAsVariant($version->refresh(), [
+            'variant_label' => 'B: faqat 1-uchastka', 'selection' => ['segment_ids' => [$line->segments()->orderBy('sequence')->value('id')]],
+        ], $this->users['mgqb1']);
+        DismantlingEstimate::query()->whereKey([$estimate->id, $variant->id])->update(['is_demo' => true]);
     }
 
     /** @param array<string, CableLine> $lines */

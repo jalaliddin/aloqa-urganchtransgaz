@@ -12,6 +12,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
+use App\Models\HistoricalDismantling;
 use App\Models\ParallelCableInstance;
 use App\Models\User;
 use App\Support\Decimal;
@@ -104,6 +105,7 @@ final class CableRegistryService
     public function deleteLine(CableLine $line, string $reason, User $user): void
     {
         $hasHistory = $line->dismantlingOrders()->exists()
+            || HistoricalDismantling::query()->where('cable_line_id', $line->id)->exists()
             || $line->segments()->whereHas('inspectionItems')->exists();
 
         if ($hasHistory) {
@@ -183,7 +185,7 @@ final class CableRegistryService
 
     public function deleteSegment(CableSegment $segment, string $reason, User $user): void
     {
-        if ($segment->inspectionItems()->exists() || $segment->dismantlingOrders()->exists()) {
+        if ($segment->inspectionItems()->exists() || $segment->dismantlingOrders()->exists() || HistoricalDismantling::query()->where('cable_segment_id', $segment->id)->exists()) {
             throw new BusinessRuleException("Uchastkada inventarizatsiya yoki demontaj tarixi bor — uni o'chirib bo'lmaydi.", rule: 'has_history');
         }
 
@@ -345,7 +347,7 @@ final class CableRegistryService
 
         $extra = $cables->sortByDesc('sequence')->take(max(0, $cables->count() - $wanted));
         foreach ($extra as $cable) {
-            $used = $cable->dismantlingOrders()->exists() || $cable->events()->exists() || $cable->compositions()->exists()
+            $used = $cable->dismantlingOrders()->exists() || $cable->events()->exists() || $cable->compositions()->exists() || $cable->historicalDismantlings()->exists()
                 || CableIncident::query()->where('parallel_cable_instance_id', $cable->id)->exists();
             if ($used) {
                 throw ValidationException::withMessages(['parallel_cable_count' => [

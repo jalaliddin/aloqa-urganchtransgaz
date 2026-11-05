@@ -22,6 +22,11 @@ final class ReportRegistry
         IncidentsReport::class,
         IncidentMetalReport::class,
         DismantlingCostsReport::class,
+        EstimatesReport::class,
+        WarehouseForecastReport::class,
+        EstimateVsFactReport::class,
+        HistoricalDismantlingReport::class,
+        CableBalanceReport::class,
     ];
 
     /** @return list<Report> */

@@ -18,4 +18,6 @@ enum AlertType: string
     case SuspiciousGeometryChange = 'suspicious_geometry_change';
     case SuspiciousLengthChange = 'suspicious_length_change';
     case QuantityMixing = 'quantity_mixing';
+    /** Historical / platform records that may take the same part of a cable twice. */
+    case OverlappingDismantling = 'overlapping_dismantling';
 }

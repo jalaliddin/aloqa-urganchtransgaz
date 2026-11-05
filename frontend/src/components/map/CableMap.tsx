@@ -10,13 +10,13 @@ import { useNetwork } from '@mantine/hooks'
 import { IconAlertTriangle, IconWifiOff } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LayerGroup, LayersControl, MapContainer, TileLayer, useMap, useMapEvents, WMSTileLayer } from 'react-leaflet'
-import type { Geometry, IncidentFeature, IncidentFeatureProperties, MapFeature, MapFeatureProperties } from '@/api/types'
+import type { Geometry, HistoricalFeature, IncidentFeature, IncidentFeatureProperties, MapFeature, MapFeatureProperties } from '@/api/types'
 import { formatLength } from '@/lib/format'
 import { useEnum, useMeta } from '@/lib/meta'
 import {
   arcgisTilemapBase, availableBaseLayers, readBaseLayer, rememberBaseLayer, resolveBaseLayer, tileAt, tilemapUrl, type BaseLayerDef, type BaseLayerKey,
 } from './baseLayers'
-import { INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
+import { HISTORICAL_COLOR, INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
 import { useFeatureColor, type ColorMode } from './mapColors'
 
 export interface GeometryEditState {
@@ -53,6 +53,8 @@ interface CableMapProps {
   emptyHint?: string | null
   /** Stolen / missing parts, drawn as their own layer above the routes */
   incidents?: IncidentFeature[]
+  /** Historical (pre-platform) dismantled parts, drawn as their own layer */
+  historical?: HistoricalFeature[]
   selectedIncidentId?: number | null
   onSelectIncident?: (properties: IncidentFeatureProperties) => void
 }
@@ -249,6 +251,49 @@ function FeatureLayer({
  * Stolen / missing parts in their own pane above the routes: a dark outline, the status pattern and a pin
  * with a glyph at the start (short parts stay findable when zoomed out). The routes themselves are untouched.
  */
+/**
+ * Dismantled before the platform: a muted dashed line over the part of the route it was taken from. The active
+ * route is untouched, so a remaining parallel cable stays visible.
+ */
+function HistoricalLayer({ features }: { features: HistoricalFeature[] }) {
+  const map = useMap()
+  const statuses = useEnum('historical_dismantling_status')
+  const renderer = useMemo(() => {
+    if (!map.getPane('historical')) map.createPane('historical').style.zIndex = '440'
+    return L.svg({ pane: 'historical' })
+  }, [map])
+
+  useEffect(() => {
+    const group = L.layerGroup()
+    features.forEach((f) => {
+      const p = f.properties
+      const line = L.polyline(toLatLngs(f.geometry), {
+        renderer,
+        pane: 'historical',
+        color: HISTORICAL_COLOR,
+        weight: 6,
+        opacity: p.status === 'approved' ? 0.9 : 0.55,
+        dashArray: '2 8',
+        lineCap: 'round',
+        className: 'historical-route',
+      })
+      line.bindTooltip(
+        `<strong>${escapeHtml(p.number)}</strong> — tarixiy demontaj<br/>${escapeHtml(p.registry_number ?? '')}, ${escapeHtml(p.segment_code ?? '')}, ${escapeHtml(p.cable_name ?? '')}<br/>${
+          p.physical_length_m ? `${escapeHtml(formatLength(p.physical_length_m))} kabel` : "uzunlik noma'lum"
+        }, ${escapeHtml(statuses.label(p.status))}${p.is_demo ? '<br/><em>DEMO</em>' : ''}`,
+        { sticky: true, direction: 'top' },
+      )
+      line.addTo(group)
+    })
+    group.addTo(map)
+    return () => {
+      group.remove()
+    }
+  }, [features, map, renderer, statuses])
+
+  return null
+}
+
 function IncidentLayer({
   incidents, selectedId, onSelect,
 }: {
@@ -468,7 +513,7 @@ function escapeHtml(value: string): string {
 export function CableMap({
   features, colorBy, selectedLineId, selectedSegmentId, onSelect, onViewChange, fitKey, editing, loading,
   showPegs = true, children, height = '100%', ariaLabel = 'Kabel trassalari xaritasi', incidents, selectedIncidentId, onSelectIncident,
-  dataError, onRetryData, emptyHint,
+  dataError, onRetryData, emptyHint, historical,
 }: CableMapProps) {
   const { data: meta } = useMeta()
   // The user's last choice (remembered across pages); resolved against what the settings currently offer
@@ -571,6 +616,7 @@ export function CableMap({
           casing={base.imagery}
         />
         {showPegs && !editing && <PegLayer features={features} onSelect={onSelect} />}
+        {historical && historical.length > 0 && <HistoricalLayer features={historical} />}
         {incidents && incidents.length > 0 && (
           <IncidentLayer incidents={incidents} selectedId={selectedIncidentId} onSelect={editing ? undefined : onSelectIncident} />
         )}

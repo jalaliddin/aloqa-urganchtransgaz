@@ -9,6 +9,8 @@ use App\Enums\DismantlingEventType;
 use App\Enums\DismantlingOrderStatus;
 use App\Enums\DismantlingStatus;
 use App\Enums\DocumentType;
+use App\Enums\EstimateStatus;
+use App\Enums\HistoricalDismantlingStatus;
 use App\Enums\IncidentStatus;
 use App\Enums\OrganizationType;
 use App\Enums\SegmentInspectionStatus;
@@ -17,7 +19,9 @@ use App\Models\CableIncident;
 use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\DismantlingActMaterial;
+use App\Models\DismantlingEstimate;
 use App\Models\DismantlingOrder;
+use App\Models\HistoricalDismantling;
 use App\Models\MaterialItem;
 use App\Models\MaterialReceipt;
 use App\Models\Organization;
@@ -73,12 +77,61 @@ final class DashboardService
                 'segments_without_geometry' => (clone $segments)->whereNull('geometry')->count(),
                 'open_alerts' => Alert::query()->visibleTo($user)->where('status', '!=', AlertStatus::Resolved->value)->count(),
             ],
+            'balance' => $this->balance($user),
+            'estimates' => $this->estimates($user),
             'metals' => $this->metals($user),
             'incidents' => $this->incidents($user),
             'by_organization' => $this->byOrganization($user),
             'by_cable_type' => $this->cableTypes->rows($user, withMetals: false),
             'status_distribution' => $this->statusDistribution($segments),
             'monthly_dismantling' => $this->monthlyDismantling($user),
+        ];
+    }
+
+    /**
+     * Remaining-cable ledger over the user's segments: historical dismantling and what is left to dismantle.
+     *
+     * @return array<string, mixed>
+     */
+    private function balance(User $user): array
+    {
+        $totals = app(CableBalanceService::class)->forSegments(CableSegment::query()->visibleTo($user)->with('cables')->get())['totals'];
+
+        return [
+            'historical_m' => $totals['historical_m'],
+            'other_m' => $totals['other_m'],
+            'platform_m' => $totals['platform_m'],
+            'theft_m' => $totals['theft_m'],
+            // Unknown lengths are left out of the sum and counted separately
+            'remaining_m' => $totals['known_remaining_m'],
+            'remaining_complete' => $totals['remaining_m'] !== null,
+            'uncertain_m' => $totals['uncertain_m'],
+            'pending_historical_count' => HistoricalDismantling::query()->visibleTo($user)
+                ->whereIn('status', [HistoricalDismantlingStatus::DocumentsIncomplete->value, HistoricalDismantlingStatus::PendingApproval->value])->count(),
+        ];
+    }
+
+    /**
+     * Estimates in progress and the cost of approved ones — only for users who may see amounts.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function estimates(User $user): ?array
+    {
+        if (! $user->can('estimates.view')) {
+            return null;
+        }
+        $estimates = DismantlingEstimate::query()->visibleTo($user)->with('currentVersion.lines')->get();
+        $approved = $estimates->filter(fn ($e) => $e->currentVersion?->status === EstimateStatus::Approved);
+        $amounts = $approved->map(fn ($e) => $e->currentVersion->lines);
+
+        return [
+            'active_count' => $estimates->filter(fn ($e) => in_array($e->currentVersion?->status, [EstimateStatus::Draft, EstimateStatus::InReview, EstimateStatus::Returned], true))->count(),
+            'approved_count' => $approved->count(),
+            'approved_cost_known' => Decimal::sum($amounts->flatten()->pluck('amount')->filter(fn ($v) => $v !== null)),
+            // Some approved estimate has an unpriced line: the sum is not a complete figure
+            'approved_cost_complete' => $amounts->flatten()->every(fn ($l) => $l->amount !== null),
+            'currency' => config('aloqa.expenses.currency'),
         ];
     }
 

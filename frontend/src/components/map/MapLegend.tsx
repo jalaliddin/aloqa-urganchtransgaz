@@ -3,7 +3,7 @@ import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react'
 import type { IncidentStatus } from '@/api/types'
 import { useEnum } from '@/lib/meta'
-import { INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
+import { HISTORICAL_COLOR, INCIDENT_OUTLINE, INCIDENT_STYLE } from './incidentStyle'
 import { COLOR_MODES, useFeatureColor, type ColorMode } from './mapColors'
 
 interface MapLegendProps {
@@ -13,10 +13,12 @@ interface MapLegendProps {
   defaultOpened?: boolean
   /** Incident statuses currently shown on the map (their own legend block) */
   incidentStatuses?: IncidentStatus[]
+  /** The historical (pre-platform) dismantling layer is shown */
+  showHistorical?: boolean
 }
 
 /** Legend with text labels (colour is never the only cue) and the colouring mode switch. */
-export function MapLegend({ mode, onModeChange, defaultOpened = true, incidentStatuses = [] }: MapLegendProps) {
+export function MapLegend({ mode, onModeChange, defaultOpened = true, incidentStatuses = [], showHistorical = false }: MapLegendProps) {
   const { legend } = useFeatureColor(mode)
   const incidentLabels = useEnum('incident_status')
   const narrow = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false })
@@ -53,6 +55,14 @@ export function MapLegend({ mode, onModeChange, defaultOpened = true, incidentSt
                 </Group>
               ))}
             </Stack>
+          )}
+          {showHistorical && (
+            <Group gap={8} wrap="nowrap" aria-label="Tarixiy demontaj qatlami">
+              <svg width="22" height="10" aria-hidden style={{ flexShrink: 0 }}>
+                <line x1="1" y1="5" x2="21" y2="5" stroke={HISTORICAL_COLOR} strokeWidth="5" strokeDasharray="2 4" strokeLinecap="round" />
+              </svg>
+              <Text size="xs">Tarixiy demontaj (olib tashlangan qism)</Text>
+            </Group>
           )}
           {narrow ? (
             <Select

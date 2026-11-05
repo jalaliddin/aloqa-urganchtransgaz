@@ -191,6 +191,34 @@ return [
         'confirmed' => "Hujjat bilan tasdiqlangan o'g'irlik",
         'dismissed' => "O'g'irlik tasdiqlanmadi",
     ],
+    'historical_dismantling_status' => [
+        'documents_incomplete' => "Hujjatlari to'liq emas",
+        'pending_approval' => 'Tasdiqlanishi kutilmoqda',
+        'approved' => 'Tasdiqlangan',
+        'rejected' => 'Rad etilgan',
+    ],
+    'historical_dismantling_kind' => [
+        'dismantled' => 'Tarixiy demontaj',
+        'other_reduction' => 'Boshqa asoslangan kamaytirish',
+    ],
+    'date_precision' => [
+        'exact' => 'Aniq sana',
+        'month' => 'Oy aniqligida',
+        'year' => 'Yil aniqligida',
+        'unknown' => "Sana noma'lum",
+    ],
+    'estimate_status' => [
+        'draft' => 'Qoralama',
+        'in_review' => 'Tekshiruvda',
+        'approved' => 'Tasdiqlangan',
+        'returned' => 'Qaytarilgan',
+        'superseded' => 'Eskirgan versiya',
+    ],
+    'estimate_quantity_method' => [
+        'manual' => "Qo'lda kiritilgan",
+        'per_physical_metre' => 'Norma × fizik kabel-metr',
+        'per_route_metre' => 'Norma × trassa-metr',
+    ],
     'expense_status' => [
         'draft' => 'Qoralama',
         'in_review' => "Ko'rib chiqilmoqda",
@@ -223,6 +251,7 @@ return [
         'suspicious_geometry_change' => "Geometriyadagi shubhali o'zgarish",
         'quantity_mixing' => "O'g'irlangan, demontaj va ombor miqdorlari aralashishi",
         'suspicious_length_change' => "Uzunlikdagi shubhali o'zgarish",
+        'overlapping_dismantling' => 'Ustma-ust tushgan yoki takroriy demontaj yozuvi',
     ],
     'alert_severity' => [
         'info' => "Ma'lumot",

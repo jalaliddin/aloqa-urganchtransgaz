@@ -12,6 +12,8 @@ const uz = {
     incidents: "O'g'irlik va kamomad",
     inspections: 'Inventarizatsiya',
     dismantling: 'Demontaj topshiriqlari',
+    estimates: 'Demontaj smetalari va prognoz',
+    historical: 'Tarixiy demontaj reyestri',
     materials: 'Materiallar va ombor',
     documents: 'Hujjatlar',
     reports: 'Hisobotlar',

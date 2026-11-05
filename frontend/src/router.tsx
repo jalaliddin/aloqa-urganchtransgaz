@@ -20,6 +20,10 @@ const InspectionDetailPage = lazy(() => import('./pages/inspections/InspectionDe
 const DismantlingPage = lazy(() => import('./pages/dismantling/DismantlingPage'))
 const DismantlingFormPage = lazy(() => import('./pages/dismantling/DismantlingFormPage'))
 const DismantlingDetailPage = lazy(() => import('./pages/dismantling/DismantlingDetailPage'))
+const EstimatesPage = lazy(() => import('./pages/estimates/EstimatesPage'))
+const EstimateComparePage = lazy(() => import('./pages/estimates/EstimatesPage').then((m) => ({ default: m.EstimateComparePage })))
+const EstimateDetailPage = lazy(() => import('./pages/estimates/EstimateDetailPage'))
+const HistoricalPage = lazy(() => import('./pages/historical/HistoricalPage'))
 const MaterialsPage = lazy(() => import('./pages/materials/MaterialsPage'))
 const ReceiptFormPage = lazy(() => import('./pages/materials/ReceiptFormPage'))
 const ReceiptDetailPage = lazy(() => import('./pages/materials/ReceiptDetailPage'))
@@ -85,6 +89,16 @@ export const router = createBrowserRouter([
           { path: ':id', handle: crumb('Topshiriq'), element: guard(['dismantling.view'], <DismantlingDetailPage />) },
         ],
       },
+      {
+        path: 'estimates',
+        handle: crumb('Smetalar'),
+        children: [
+          { index: true, element: guard(['estimates.view'], <EstimatesPage />) },
+          { path: 'compare', handle: crumb('Taqqoslash'), element: guard(['estimates.view'], <EstimateComparePage />) },
+          { path: ':id', handle: crumb('Smeta'), element: guard(['estimates.view'], <EstimateDetailPage />) },
+        ],
+      },
+      { path: 'historical', handle: crumb('Tarixiy demontaj'), element: guard(['historical.view'], <HistoricalPage />) },
       {
         path: 'materials',
         handle: crumb('Materiallar'),

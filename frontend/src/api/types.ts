@@ -545,6 +545,19 @@ export interface DashboardData {
     act: Decimal
     warehouse: Decimal
   }[]
+  /** Remaining-cable ledger over the user's segments (cable metres) */
+  balance: {
+    historical_m: Decimal
+    other_m: Decimal
+    platform_m: Decimal
+    theft_m: Decimal
+    remaining_m: Decimal
+    remaining_complete: boolean
+    uncertain_m: Decimal
+    pending_historical_count: number
+  }
+  /** null without permission to see estimate amounts */
+  estimates: { active_count: number; approved_count: number; approved_cost_known: Decimal; approved_cost_complete: boolean; currency: string } | null
   /** Stolen / missing cable — separate from dismantled and received figures */
   incidents: Record<'confirmed' | 'suspected' | 'shortage', { count: number; length_m: Decimal }> & { without_basis: number }
   by_organization: {
@@ -989,4 +1002,333 @@ export interface IncidentFeature {
   id: number
   geometry: Geometry
   properties: IncidentFeatureProperties
+}
+
+// ── v4: remaining-cable ledger, historical dismantling, estimates ─────────────
+// All lengths are cable metres unless named route_m (route metres of the map).
+
+export interface CableBalanceRow {
+  cable_id: number
+  cable_name: string
+  segment_id: number
+  segment_code: string
+  dismantling_status: string
+  /** Recorded length of this cable (its route); null = not known */
+  baseline_m: Decimal | null
+  historical_m: Decimal
+  other_m: Decimal
+  platform_m: Decimal
+  theft_m: Decimal
+  present_m: Decimal | null
+  remaining_m: Decimal | null
+  uncertain_m: Decimal
+  overrun_m: Decimal
+  pending_historical_m: Decimal
+  pending_historical_count: number
+  unconfirmed_incidents_m: Decimal
+  left_in_place: boolean
+}
+
+export interface SegmentBalance extends Omit<CableBalanceRow, 'cable_id' | 'cable_name' | 'dismantling_status' | 'left_in_place'> {
+  route_m: Decimal | null
+  parallel_cable_count: number
+  unassigned_m: Decimal
+  cables: CableBalanceRow[]
+}
+
+export interface LineBalance {
+  segments: SegmentBalance[]
+  totals: Omit<SegmentBalance, 'segment_id' | 'segment_code' | 'cables' | 'parallel_cable_count'> & {
+    cable_count: number
+    known_baseline_m: Decimal
+    known_remaining_m: Decimal
+    unknown_length_count: number
+  }
+}
+
+export interface HistoricalDismantling {
+  id: number
+  number: string
+  organization_id: number
+  organization?: string | null
+  cable_line_id: number
+  line?: { id: number; registry_number: string; name: string }
+  cable_segment_id: number
+  segment?: { id: number; code: string; parallel_cable_count: number; has_geometry: boolean }
+  parallel_cable_instance_id: number
+  cable_name?: string | null
+  kind: 'dismantled' | 'other_reduction'
+  status: 'documents_incomplete' | 'pending_approval' | 'approved' | 'rejected'
+  dismantled_on: string | null
+  date_precision: 'exact' | 'month' | 'year' | 'unknown'
+  from_m: Decimal | null
+  to_m: Decimal | null
+  route_length_m: Decimal | null
+  /** null = not known (never reduces the balance) */
+  physical_length_m: Decimal | null
+  start_point: string | null
+  end_point: string | null
+  has_geometry: boolean
+  geometry?: Geometry | null
+  cable_type_id: number | null
+  cable_type?: string | null
+  executor: string | null
+  information_source: string | null
+  act_number: string | null
+  act_date: string | null
+  order_number: string | null
+  order_date: string | null
+  warehouse_document: string | null
+  notes: string | null
+  review_flags: { type: string; message: string; with?: string }[]
+  review_resolution: string | null
+  import_batch_id: number | null
+  import_row: number | null
+  documents_count?: number
+  created_by?: string | null
+  created_by_id: number | null
+  approved_by?: string | null
+  approved_at: string | null
+  rejected_by?: string | null
+  rejected_at: string | null
+  reject_reason: string | null
+  is_demo: boolean
+  created_at: string
+  can?: { update: boolean; approve: boolean; reject: boolean; revise: boolean; attach_documents: boolean }
+}
+
+export interface HistoricalImportReport {
+  batch_id: number | null
+  total: number
+  accepted: number
+  rejected: number
+  review: number
+  rows: { row: number; status: 'accepted' | 'rejected' | 'review'; messages: string[]; record_id: number | null; number?: string }[]
+}
+
+export interface HistoricalFeature {
+  type: 'Feature'
+  id: number
+  geometry: Geometry
+  properties: {
+    historical_id: number
+    number: string
+    status: HistoricalDismantling['status']
+    kind: HistoricalDismantling['kind']
+    line_id: number
+    registry_number: string | null
+    segment_code: string | null
+    cable_name: string | null
+    physical_length_m: Decimal | null
+    dismantled_on: string | null
+    date_precision: HistoricalDismantling['date_precision']
+    is_demo: boolean
+  }
+}
+
+export type EstimateStatus = 'draft' | 'in_review' | 'approved' | 'returned' | 'superseded'
+
+export interface EstimateBrief {
+  id: number
+  number: string
+  title: string
+  variant_label: string | null
+  organization_id: number | null
+  organization: string
+  version_no: number | null
+  status: EstimateStatus | null
+  remaining_m: Decimal | null
+  route_m: Decimal | null
+  /** null while any line has no price ("narx kiritilmagan") */
+  cost_total: Decimal | null
+  cost_known_part: Decimal | null
+  cost_complete: boolean
+  cost_per_cable_m: Decimal | null
+  warnings_count: number
+  created_by: string | null
+  is_demo: boolean
+  updated_at: string | null
+}
+
+export interface EstimateTotals {
+  segments_count: number
+  cable_count: number
+  route_m: Decimal | null
+  baseline_m: Decimal | null
+  historical_m: Decimal
+  other_m: Decimal
+  platform_m: Decimal
+  theft_m: Decimal
+  present_m: Decimal | null
+  remaining_m: Decimal | null
+  uncertain_m: Decimal
+  known_remaining_m: Decimal
+  pending_historical_count: number
+  left_in_place_count: number
+}
+
+export interface EstimateLine {
+  id: number
+  category_id: number
+  category: string | null
+  description: string
+  unit_id: number
+  unit: string | null
+  quantity_method: 'manual' | 'per_physical_metre' | 'per_route_metre'
+  norm_value: Decimal | null
+  norm_source: string | null
+  quantity: Decimal | null
+  /** null = "narx kiritilmagan" */
+  unit_price: Decimal | null
+  price_source: string | null
+  price_date: string | null
+  amount: Decimal | null
+  basis: string | null
+  formula: string
+  responsible_organization_id: number | null
+  responsible_organization: string | null
+  note: string | null
+  sort_order: number
+}
+
+export interface RecoveryRow {
+  id: number
+  material_type_id: number
+  code: string
+  name: string
+  unit: string
+  theoretical_quantity: Decimal | null
+  theoretical_known_part: Decimal | null
+  expected_recovery_percent: Decimal | null
+  expected_warehouse_quantity: Decimal | null
+  unit_price: Decimal | null
+  price_currency: string | null
+  price_source: string | null
+  price_date: string | null
+  value: Decimal | null
+  note: string | null
+}
+
+export interface EstimateSummary {
+  currency: string
+  remaining_m: Decimal | null
+  by_category: { category_id: number; code: string; name: string; amount: Decimal | null; known_part: Decimal; complete: boolean; unpriced_lines: number; per_cable_m: Decimal | null }[]
+  cost_total: Decimal | null
+  cost_known_part: Decimal
+  cost_complete: boolean
+  unpriced_lines: number
+  cost_per_cable_m: Decimal | null
+  recovery_value_total: Decimal | null
+  recovery_value_known_part: Decimal
+  recovery_value_complete: boolean
+  /** The whole cable and the metals inside it are both valued (same material twice) */
+  recovery_double_valued?: boolean
+  net_result: Decimal | null
+  net_result_reason: string | null
+}
+
+export interface EstimateSnapshotCable {
+  cable_id: number
+  cable_name: string
+  segment_code: string
+  line_registry_number: string | null
+  cable_type: string | null
+  route_m: Decimal | null
+  baseline_m: Decimal | null
+  historical_m: Decimal
+  other_m: Decimal
+  platform_m: Decimal
+  theft_m: Decimal
+  present_m: Decimal | null
+  remaining_m: Decimal | null
+  uncertain_m: Decimal
+  left_in_place: boolean
+  per_metre: Record<string, Decimal | null>
+}
+
+export interface EstimateDetail extends EstimateBrief {
+  description: string | null
+  variance_notes: Record<string, string>
+  orders: { id: number; number: string; status: string }[]
+  versions: { id: number; version_no: number; status: EstimateStatus; approved_at: string | null }[]
+  version: {
+    id: number
+    version_no: number
+    status: EstimateStatus
+    currency: string
+    notes: string | null
+    selection: { organization_ids: number[]; line_ids: number[]; segment_ids: number[]; cable_ids: number[] }
+    selection_labels: { organizations: string[]; lines: string[]; segments: string[]; cables: string[] }
+    snapshot: {
+      calculated_at: string
+      totals: EstimateTotals
+      cables: EstimateSnapshotCable[]
+      materials: Record<string, { name: string; unit: string; theoretical: Decimal | null; known_part: Decimal; complete: boolean; unknown_cables: string[] }>
+      formulas: Record<string, string>
+      warnings: { level: 'warning' | 'info'; message: string }[]
+    } | null
+    calculated_at: string | null
+    lines: EstimateLine[]
+    recovery: RecoveryRow[]
+    summary: EstimateSummary
+    prepared_by: string | null
+    created_at: string | null
+    submitted_at: string | null
+    technical_checked_by: string | null
+    technical_checked_at: string | null
+    technical_comment: string | null
+    prices_checked_by: string | null
+    prices_checked_at: string | null
+    prices_comment: string | null
+    approved_by: string | null
+    approved_at: string | null
+    approval_comment: string | null
+    returned_by: string | null
+    returned_at: string | null
+    return_reason: string | null
+  }
+  can: {
+    update: boolean
+    submit: boolean
+    check_technical: boolean
+    check_prices: boolean
+    approve: boolean
+    return: boolean
+    new_version: boolean
+    variant: boolean
+    link_orders: boolean
+    export: boolean
+  }
+}
+
+export interface PlanFactRow {
+  key: string
+  label: string
+  type: 'money' | 'length'
+  plan: Decimal | null
+  fact: Decimal | null
+  difference: Decimal | null
+  percent: number | null
+  note: string | null
+}
+
+export interface PlanVsFact {
+  version_no: number
+  version_status: EstimateStatus
+  orders: { id: number; number: string; status: string }[]
+  costs: PlanFactRow[]
+  length: PlanFactRow
+  materials: { key: string; label: string; unit: string; expected: Decimal | null; expected_warehouse: Decimal | null; act: Decimal; warehouse: Decimal; difference: Decimal | null; note: string | null }[]
+}
+
+export interface EstimateComparison {
+  id: number
+  number: string
+  title: string
+  variant_label: string | null
+  version_no: number
+  status: EstimateStatus
+  totals: EstimateTotals
+  summary: EstimateSummary
+  materials: { code: string; name: string; unit: string; theoretical: Decimal | null }[]
 }
