@@ -34,19 +34,20 @@ sinxronizatsiyasini bajaradi. Qo'lda: `docker compose exec backend php artisan m
 ### DEMO foydalanuvchilar
 
 Barchasining paroli: `Demo12345` (`DEMO_PASSWORD` bilan o'zgartiriladi). Barcha demo yozuvlar `DEMO` deb belgilangan,
-xaritadagi demo trassalar shtrixli chiziq bilan ko'rsatiladi va **haqiqiy kabel trassasi emas**.
+xaritadagi demo trassalar shtrixli chiziq bilan ko'rsatiladi va **haqiqiy kabel trassasi emas**. Tasdiqlangan "A: butun liniya"
+smetasida imzolangan DEMO bayonnoma (BN-…) va uning asosidagi buyruq loyihasi bor.
 
 | E-pochta | Rol | Ko'rish doirasi |
 |---|---|---|
 | `admin@demo.aloqa.local` | Super Admin | hammasi |
 | `rahbar@demo.aloqa.local` | Markaziy apparat / rahbariyat | barcha MGQB |
 | `at@demo.aloqa.local` | AT xizmati | barcha MGQB |
-| `mgqb1@demo.aloqa.local`, `mgqb2@demo.aloqa.local` | MGQB mas'uli | o'z MGQBsi |
+| `mgqb1@demo.aloqa.local`, `mgqb2@demo.aloqa.local` | MGQB mas'uli (o'z smetalari, material narxlari, smeta bo'yicha bayonnoma va buyruq loyihasi) | o'z MGQBsi |
 | `brigadir@demo.aloqa.local` | MGQB mas'uli (ish rahbari) | MGQB-1 |
 | `komissiya@demo.aloqa.local` | Texnik komissiya | MGQB-1 |
 | `xavfsizlik@demo.aloqa.local` | Ekspluatatsiya / sanoat xavfsizligi | MGQB-1 |
 | `ombor@demo.aloqa.local` | Ombor moddiy javobgar shaxsi | MGQB-1 |
-| `buxgalter@demo.aloqa.local` | Buxgalteriya (xarajatlarni tasdiqlaydi, smeta narxlarini tekshiradi, xarajat spravochniklari) | barcha MGQB |
+| `buxgalter@demo.aloqa.local` | Buxgalteriya (xarajatlarni tasdiqlaydi, smeta narxlarini tekshiradi, material narxlari ma'lumotnomasi, xarajat spravochniklari) | barcha MGQB |
 | `auditor@demo.aloqa.local` | Auditor (faqat o'qish) | barcha MGQB |
 
 ## Development rejimi
@@ -348,6 +349,34 @@ sun'iy yo'ldosh va gibrid qatlamlar o'chadi.
   Smetaga demontaj topshiriqlari bog'lanadi — "Smeta va fakt" (xarajat, kabel-m, dalolatnoma va ombor miqdori, farq sababi).
   PDF/Excel eksport "SMETA / TAXMINIY HISOB-KITOB" belgisi, versiya, sana, manbalar, ogohlantirishlar va imzo maydonlari bilan.
   Hisobotlar: smetalar, omborga topshirish prognozi va fakt, smeta va fakt taqqoslash.
+- **O'zini oqlaydimi? Variantlar va xulosa** (smeta sahifasining birinchi tabi): 1 metr kabeldan nima olinadi (har bir material:
+  1 m dagi miqdor, omborga yetib borish %, narx, so'm/m va xarajatning qancha qismini qoplashi) va 1 metrni demontaj qilishga nima
+  sarflanadi (xarajat toifalari bo'yicha). Xulosa — "o'zini oqlaydi" / "chegarada" (±`FEASIBILITY_MARGIN_PERCENT`, smetada
+  o'zgartiriladi) / "oqlamaydi" / "aniqlab bo'lmaydi". To'rt variant: o'z kuchimiz bilan, pudratchi orqali (1 kabel-metr narxi va
+  manbasi), birja savdosi (xaridor o'zi demontaj qiladi: xaridor to'lashi mumkin bo'lgan eng yuqori narx, boshlang'ich narx, bizga
+  tushum) va joyida qoldirish (yillik nazorat xarajati × yil); tavsiya faqat noma'lum qiymatlar uni o'zgartira olmasa beriladi.
+  Zararsizlik nuqtasi (1 metrga ruxsat etiladigan eng katta xarajat, narxlar qancha o'zgarishi, omborga yetib borishi kerak bo'lgan
+  ulush), narx va xarajat ±% sezgirlik jadvali, uchastkalar kesimi, "Birja savdosiga chiqarish mumkinmi?" javobi va reyestrdan
+  tayyorlik ro'yxati, yozma xulosa. Noma'lum tarkib yoki narx 0 deb olinmaydi: raqamlar "kamida" deb ko'rsatiladi, xulosa faqat
+  aniq bo'lsa chiqariladi. PDF (iqtisodiy asoslash, imzo maydonlari bilan) va Excel eksport, `Hisobotlar → Smetalar: o'zini
+  oqlaydimi`, taqqoslash sahifasida variantlar bo'yicha natija. Birja savdosining huquqiy tartibi tizimdan tashqarida hal qilinadi.
+- **Bayonnoma va buyruq** (smeta sahifasidagi tab, `decisions.manage` — rahbariyat va MGQB mas'uli): smetaning o'zini oqlash
+  tahlilidan komissiya bayonnomasi loyihasi tuziladi — kun tartibi, "Eshitildi" va tanlangan variant bo'yicha qaror bandlari
+  smeta raqamlaridan yoziladi; komissiya tarkibi, majlis sanasi va joyi, variant (tizim tavsiyasi belgilangan) kiritiladi, matn
+  tahrirlanadi. Imzolangan deb qayd etish uchun: smeta tasdiqlangan, raqamlar bayonnoma tuzilgandan keyin o'zgarmagan (aks holda
+  "Smeta raqamlaridan yangilash"), bitta rais, kotib, kamida 3 kishi, qarshi a'zoning alohida fikri, tavsiyadan farqli qarorga sabab
+  va imzolangan skan ("Komissiya bayonnomasi") — sahifada qolgan shartlar ro'yxati ko'rinadi. Imzolangan bayonnoma asosida buyruq
+  loyihasi yaratiladi: bandlar bayonnoma qarorlaridan, mas'ul va muddatlar to'ldiriladi; imzolangan buyruq skani bilan raqami va
+  sanasi kiritilib ro'yxatga olinadi. Ikkalasining PDF nusxasi bor; loyihalar o'chirilmaydi — sabab bilan bekor qilinadi.
+- **Material narxlari** (`Sozlamalar → Material narxlari`, `material_prices.manage`): har bir material uchun 1 birlik narxi, valyuta,
+  amal qilish sanasi va manba (majburiy); yozuvlar o'chirilmaydi, yangi narx yangi yozuv. **Har bir MGQB o'z narxlarini kiritadi**
+  (mahalliy xaridor taklifi, o'z shartnomasi) — faqat o'zi uchun; markaziy apparat (buxgalteriya) kompaniya bo'yicha narxni va istalgan
+  MGQB narxini kiritadi. MGQB smetasida avval shu MGQBning o'z narxi, bo'lmasa kompaniya bo'yicha narx olinadi; umumlashtirilgan
+  (markaziy) smeta faqat kompaniya narxlari bilan. MGQB boshqa MGQB narxlarini ko'rmaydi (server tomonida). Smetani qayta hisoblashda
+  omborga topshirish prognozidagi bo'sh yoki ma'lumotnomadan olingan narx joriy narx bilan yangilanadi (manba "Narxlar
+  ma'lumotnomasi (DEMO MGQB-2): …" yoki "(kompaniya bo'yicha)"), qo'lda kiritilgan narx saqlanadi; tasdiqlangan smeta o'zgarmaydi.
+  MGQB smetasini (xarajat satrlari, normalar, tariflar, omborga yetib borish %, variant ma'lumotlari) MGQB mas'uli o'zi tuzadi;
+  narxlarni buxgalteriya smetaning narx tekshiruvida ko'radi.
 - **Xarita fon qatlami**: "Map data not yet available" tile'lari so'ralmaydi — har bir qatlamda tile serverining haqiqiy chuqurligi
   (`MAP_MAX_NATIVE_ZOOM`, `MAP_SATELLITE_MAX_NATIVE_ZOOM`, ArcGIS uchun hudud bo'yicha avtomatik aniqlash) dan yaqinroqda tile
   kattalashtiriladi. Tile xatosi, internet yo'qligi, API xatosi va "hududda trassa yo'q" alohida xabar bilan ko'rsatiladi; overlay
@@ -388,5 +417,8 @@ docs/               Implementation plan va qarorlar
   qolgan bo'lsa trassa baribir faol). Platformadagi bajarilgan ish yozuvlarida trassa oralig'i yo'q, shuning uchun tarixiy va
   platforma demontajining ustma-ust tushishi oraliq bo'yicha emas, kabel uzunligi (sig'im) bo'yicha nazorat qilinadi.
 - Smetadagi normalar va narxlar foydalanuvchi kiritadi; tizimda normativ baza yo'q va narx o'ylab topilmaydi.
+- "Butun kabel" sifatida topshirish narxi material ma'lumotnomasida bitta (kabel markasi bo'yicha farqlanmaydi); markalar narxi
+  har xil bo'lsa, qiymatni "metallarga ajratib" usulida hisoblang. Iqtisodiy asoslashda xarajat smetaning barcha uchastkalariga
+  1 kabel-metr bo'yicha teng taqsimlanadi; murakkab uchastka uchun alohida smeta (variant) tuzing.
 - PDF shablonlar (bayonnoma, dalolatnoma) Blade fayllarda — `backend/resources/views/pdf`; tahrirlash uchun UI muharriri yo'q.
 - Bildirishnomalar tizim ichida (bell); e-pochta/SMS yuborish ulanmagan.

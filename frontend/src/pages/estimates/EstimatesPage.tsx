@@ -16,6 +16,8 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { useLineSearch } from '@/components/registry/useLineSearch'
 import { cleanParams } from '@/components/map/useMapFeatures'
 import { formatLength, formatMoney, formatMoneyPerMetre, formatMaterialQuantity } from '@/lib/format'
+import { moneyRange, signedMoney } from './feasibilityFormat'
+import { VerdictBadge } from './FeasibilityTab'
 import { useEnum } from '@/lib/meta'
 
 interface EstimateList {
@@ -315,6 +317,22 @@ export function EstimateComparePage() {
               {row("Boshlang'ich, kabel-m", (c) => formatLength(c.totals.baseline_m))}
               {row('Avval demontaj qilingan (tarixiy + platforma)', (c) => formatLength(String(Number(c.totals.historical_m) + Number(c.totals.platform_m))))}
               {row("O'g'irlangan / yo'qolgan", (c) => formatLength(c.totals.theft_m))}
+              {row("O'z kuchimiz bilan demontaj", (c) => <VerdictBadge verdict={c.feasibility.own_verdict} label={c.feasibility.own_verdict_label} size="sm" />)}
+              {row("1 m dan olinadi / sarflanadi", (c) => `${c.feasibility.value_complete ? '' : '≥ '}${formatMoneyPerMetre(c.feasibility.value_per_m)} / ${formatMoneyPerMetre(c.feasibility.cost_per_m)}`)}
+              {row('1 m natija', (c) => signedMoney(c.feasibility.net_per_m))}
+              {(['own', 'contractor', 'exchange', 'leave'] as const).map((k) =>
+                row(`Sof natija: ${data[0].feasibility.variants.find((v) => v.key === k)?.label ?? k}`, (c) => {
+                  const v = c.feasibility.variants.find((x) => x.key === k)
+                  if (!v || v.verdict === 'not_entered') return <Text size="sm" c="dimmed">kiritilmagan</Text>
+                  return (
+                    <Text size="sm" fw={c.feasibility.recommended === k ? 700 : undefined} c={c.feasibility.recommended === k ? 'teal.8' : undefined}>
+                      {v.net_exact ? signedMoney(v.net_lo) : moneyRange(v.net_lo, v.net_hi)}
+                      {c.feasibility.recommended === k ? ' — tavsiya' : ''}
+                    </Text>
+                  )
+                }),
+              )}
+              {row('Birjaga chiqarish', (c) => c.feasibility.exchange_answer_label)}
               {row('Demontaj uchun qoldiq, kabel-m', (c) => <b>{formatLength(c.totals.remaining_m)}</b>)}
               {row('Jami smeta', (c) => <CostTotal total={c.summary.cost_total} known={c.summary.cost_known_part} />)}
               {row('1 kabel-metr xarajati', (c) => formatMoneyPerMetre(c.summary.cost_per_cable_m))}

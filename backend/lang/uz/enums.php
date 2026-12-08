@@ -207,6 +207,16 @@ return [
         'year' => 'Yil aniqligida',
         'unknown' => "Sana noma'lum",
     ],
+    'estimate_protocol_status' => [
+        'draft' => 'Loyiha',
+        'signed' => 'Imzolangan',
+        'cancelled' => 'Bekor qilingan',
+    ],
+    'estimate_directive_status' => [
+        'draft' => 'Loyiha',
+        'issued' => "Chiqarilgan (ro'yxatga olingan)",
+        'cancelled' => 'Bekor qilingan',
+    ],
     'estimate_status' => [
         'draft' => 'Qoralama',
         'in_review' => 'Tekshiruvda',

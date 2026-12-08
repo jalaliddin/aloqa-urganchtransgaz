@@ -1330,5 +1330,293 @@ export interface EstimateComparison {
   status: EstimateStatus
   totals: EstimateTotals
   summary: EstimateSummary
+  feasibility: {
+    own_verdict: FeasibilityVerdict
+    own_verdict_label: string
+    value_per_m: Decimal | null
+    value_complete: boolean
+    cost_per_m: Decimal | null
+    net_per_m: Decimal | null
+    variants: Pick<FeasibilityVariant, 'key' | 'label' | 'net_lo' | 'net_hi' | 'net_exact' | 'verdict' | 'verdict_label'>[]
+    recommended: FeasibilityVariant['key'] | null
+    exchange_answer: FeasibilityAnalysis['exchange']['answer']
+    exchange_answer_label: string
+  }
   materials: { code: string; name: string; unit: string; theoretical: Decimal | null }[]
+}
+
+// ── Does dismantling pay off (feasibility of an estimate version) ────────────
+// Money as decimal strings; a *_lo / *_hi pair is a range when parts are unknown (hi null = no upper bound).
+
+export type FeasibilityVerdict = 'profitable' | 'marginal' | 'unprofitable' | 'indeterminate' | 'not_entered' | 'baseline'
+
+export interface FeasibilityInputs {
+  value_basis: 'metals' | 'cable_whole'
+  margin_percent: string
+  contractor_price_per_m: string | null
+  contractor_price_source: string | null
+  contractor_supervision_cost: string | null
+  exchange_commission_percent: string | null
+  exchange_own_costs: string | null
+  exchange_buyer_cost_per_m: string | null
+  exchange_buyer_margin_percent: string | null
+  leave_annual_cost: string | null
+  leave_years: number | string | null
+  note: string | null
+}
+
+export interface FeasibilityVariant {
+  key: 'own' | 'contractor' | 'exchange' | 'leave'
+  label: string
+  description: string
+  income_lo: Decimal | null
+  income_hi: Decimal | null
+  cost_lo: Decimal | null
+  cost_hi: Decimal | null
+  net_lo: Decimal | null
+  net_hi: Decimal | null
+  net_exact: boolean
+  net_per_m_lo: Decimal | null
+  net_per_m_hi: Decimal | null
+  coverage_percent: number | null
+  verdict: FeasibilityVerdict
+  verdict_label: string
+  notes: string[]
+  start_price?: Decimal | null
+  start_price_per_m?: Decimal | null
+  /** false: unknown materials left out — the starting price is a safe lower figure */
+  start_price_exact?: boolean
+  max_price_lo?: Decimal | null
+  buyer_cost_lo?: Decimal | null
+}
+
+export interface FeasibilityMaterial {
+  material_type_id: number
+  code: string
+  name: string
+  unit: string
+  quantity_per_m: Decimal | null
+  recovery_percent: Decimal
+  recovery_assumed: boolean
+  price: Decimal | null
+  price_source: string | null
+  price_date: string | null
+  value: Decimal | null
+  value_per_m: Decimal | null
+  complete: boolean
+  theoretical: Decimal | null
+  cost_share_percent: number | null
+}
+
+export interface FeasibilityCheck {
+  key: string
+  label: string
+  status: 'ok' | 'warning' | 'blocker' | 'info'
+  detail: string
+}
+
+export interface FeasibilitySegment {
+  segment_code: string
+  line: string | null
+  cable_count: number
+  remaining_m: Decimal | null
+  value: Decimal | null
+  value_known_part: Decimal
+  value_per_m: Decimal | null
+  cost: Decimal | null
+  net: Decimal | null
+  /** Net with the unknown part left out: the net is at least this */
+  net_lo: Decimal | null
+  verdict: FeasibilityVerdict
+  verdict_label: string
+  is_complex: boolean
+  risk_level: string | null
+  left_in_place: boolean
+}
+
+export interface FeasibilityAnalysis {
+  inputs: FeasibilityInputs
+  currency: string
+  remaining_m: Decimal | null
+  route_m: Decimal | null
+  cable_count: number
+  value_basis: 'metals' | 'cable_whole'
+  per_metre: {
+    value_lo: Decimal | null
+    value_complete: boolean
+    cost_lo: Decimal | null
+    cost_complete: boolean
+    net: Decimal | null
+    /** Net with the unknown materials left out: the real net is at least this */
+    net_lo: Decimal | null
+    coverage_percent: number | null
+    alternative: { basis: 'metals' | 'cable_whole'; value_lo: Decimal; complete: boolean; per_m: Decimal | null } | null
+  }
+  materials: FeasibilityMaterial[]
+  costs: { name: string; amount: Decimal | null; known_part: Decimal; complete: boolean; per_m: Decimal | null; share_percent: number | null }[]
+  missing: string[]
+  variants: FeasibilityVariant[]
+  recommended: FeasibilityVariant['key'] | null
+  recommendation: string
+  break_even: {
+    value_per_m: Decimal
+    cost_per_m: Decimal
+    max_cost_per_m: Decimal
+    price_change_percent: number | null
+    recovery_percent: number | null
+    remaining_m: Decimal
+    /** false: computed from the known materials only — the real break-even is better */
+    value_complete: boolean
+  } | null
+  sensitivity: {
+    cost_steps: number[]
+    rows: { price_change: number; cells: { net: Decimal; verdict: FeasibilityVerdict }[] }[]
+    value_complete: boolean
+  } | null
+  exchange: {
+    answer: 'yes' | 'conditional' | 'no' | 'unknown'
+    answer_label: string
+    text: string
+    start_price: Decimal | null
+    start_price_per_m: Decimal | null
+    start_price_exact: boolean
+    max_price: Decimal | null
+    lot_metal_kg: Decimal | null
+    lot_metal_complete: boolean
+    checklist: FeasibilityCheck[]
+    disclaimer: string
+  }
+  segments: FeasibilitySegment[]
+  assumptions: string[]
+  own_verdict: FeasibilityVerdict
+  own_verdict_label: string
+  conclusions: string[]
+}
+
+export interface MaterialPriceRow {
+  id: number
+  material_type_id: number
+  /** null — company-wide price entered centrally; otherwise the price of that MGQB */
+  organization_id: number | null
+  organization: string | null
+  price: Decimal
+  currency: string
+  valid_from: string
+  source: string
+  note: string | null
+  created_by: string | null
+  created_at: string
+  is_demo: boolean
+  material?: string
+  unit?: string
+}
+
+export interface MaterialPriceList {
+  data: {
+    material_type_id: number
+    code: string
+    name: string
+    unit: string
+    category: string
+    /** The price that applies to the selected organization: its own, otherwise the company-wide one */
+    current: MaterialPriceRow | null
+    company: MaterialPriceRow | null
+  }[]
+  history: MaterialPriceRow[]
+  currency: string
+  /** null — the company-wide list (central office only) */
+  selected_organization_id: number | null
+  organizations: { id: number; name: string }[]
+  can: { view_all: boolean; manage: boolean; manage_company: boolean }
+}
+
+// ── Commission protocol (bayonnoma) and the order (buyruq) generated from it ──
+// A protocol is drafted from a version's feasibility analysis and frozen when signed; an order is drafted only from a
+// signed protocol and gets its number when the signed paper is registered.
+
+export type EstimateProtocolStatus = 'draft' | 'signed' | 'cancelled'
+export type EstimateDirectiveStatus = 'draft' | 'issued' | 'cancelled'
+export type CommissionRole = 'chair' | 'member' | 'secretary'
+
+export interface CommissionMember {
+  full_name: string
+  position: string | null
+  role: CommissionRole
+  opinion: 'agree' | 'dissent' | null
+  note?: string | null
+}
+
+/** What still blocks signing / registering, keyed by field (empty when ready). */
+export type DecisionIssues = Partial<Record<string, string[]>>
+
+export interface EstimateDirectiveItem {
+  text: string
+  responsible: string | null
+  deadline: string | null
+}
+
+export interface EstimateDirective {
+  id: number
+  protocol_id: number
+  status: EstimateDirectiveStatus
+  number: string | null
+  order_date: string | null
+  place: string | null
+  title: string
+  preamble: string
+  items: EstimateDirectiveItem[]
+  basis: string
+  signer_position: string | null
+  signer_name: string | null
+  issues: DecisionIssues
+  issued_at: string | null
+  issued_by: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  updated_at: string | null
+  is_demo: boolean
+  can: { update: boolean }
+}
+
+export interface EstimateProtocol {
+  id: number
+  number: string
+  status: EstimateProtocolStatus
+  version: { id: number; version_no: number; status: EstimateStatus; approved_at: string | null }
+  meeting_date: string
+  place: string | null
+  members: CommissionMember[]
+  agenda: string
+  heard: string
+  chosen_variant: FeasibilityVariant['key'] | null
+  recommended_variant: FeasibilityVariant['key'] | null
+  decision_reason: string | null
+  decisions: string[]
+  /** The figures frozen with the protocol */
+  analysis: {
+    currency: string | null
+    remaining_m: Decimal | null
+    per_metre: Omit<FeasibilityAnalysis['per_metre'], 'alternative'> | null
+    own_verdict: FeasibilityVerdict | null
+    own_verdict_label: string | null
+    recommendation: string | null
+    exchange_answer_label: string | null
+    variants: Pick<FeasibilityVariant, 'key' | 'label' | 'verdict' | 'verdict_label' | 'net_lo' | 'net_hi' | 'net_exact'>[]
+  }
+  issues: DecisionIssues
+  signed_at: string | null
+  signed_by: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  created_by: string | null
+  created_at: string | null
+  updated_at: string | null
+  is_demo: boolean
+  directives: EstimateDirective[]
+  can: { update: boolean; create_directive: boolean }
+}
+
+export interface EstimateDecisions {
+  data: EstimateProtocol[]
+  can: { create: boolean }
 }

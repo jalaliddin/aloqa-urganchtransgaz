@@ -1,13 +1,14 @@
 import { Badge, Button, Group, Modal, MultiSelect, NumberInput, Paper, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from '@mantine/core'
+import { DateInput } from '@mantine/dates'
 import { useForm } from '@mantine/form'
 import { IconPlus } from '@tabler/icons-react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, ApiError } from '@/api/client'
-import type { ExpenseCategory, MaterialTypeItem, MeasurementUnit } from '@/api/types'
+import type { ExpenseCategory, MaterialPriceList, MaterialPriceRow, MaterialTypeItem, MeasurementUnit } from '@/api/types'
 import { notifySuccess } from '@/components/common/notify'
 import { ApiErrorAlert } from '@/components/common/States'
-import { unitLabel } from '@/lib/format'
+import { formatDate, formatNumber, unitLabel } from '@/lib/format'
 
 const CATEGORY_LABEL: Record<string, string> = { metal: 'Metall', cable: 'Kabel', scrap: 'Metall chiqindi', other: 'Boshqa' }
 const UNIT_OPTIONS = [
@@ -377,6 +378,255 @@ function UnitModal({ onClose }: { onClose: () => void }) {
             </Button>
             <Button type="submit" loading={save.isPending}>
               Qo'shish
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  )
+}
+
+// ── Material prices ──────────────────────────────────────────────────────────
+
+const COMPANY = 'company'
+
+const money = (p: MaterialPriceRow, unit: string) => `${formatNumber(p.price, 2)} ${p.currency === 'UZS' ? "so'm" : p.currency}/${unitLabel(unit)}`
+
+/** Whose price it is: an MGQB's own or the company-wide one. */
+function PriceOwner({ price }: { price: MaterialPriceRow }) {
+  return price.organization_id === null ? (
+    <Badge size="sm" variant="light" color="gray" tt="none">
+      kompaniya bo'yicha
+    </Badge>
+  ) : (
+    <Badge size="sm" variant="light" color="teal" tt="none">
+      {price.organization}
+    </Badge>
+  )
+}
+
+/**
+ * Prices of scrap metals and other materials with their source and date. Never edited: a new price is a new row,
+ * so an estimate keeps the price it was calculated with. Every MGQB keeps its own prices (its buyers, its contracts);
+ * its estimates take its own price first, the company-wide one otherwise. An MGQB never sees another MGQB's prices.
+ */
+export function MaterialPrices() {
+  // null — the server's default: an MGQB's own list, the company-wide list for the central office
+  const [organization, setOrganization] = useState<string | null>(null)
+  const { data } = useQuery({
+    queryKey: ['material-prices', organization],
+    queryFn: async () =>
+      (await api.get<MaterialPriceList>('/material-prices', { params: organization && organization !== COMPANY ? { organization_id: organization } : {} })).data,
+    placeholderData: keepPreviousData,
+  })
+  const [adding, setAdding] = useState<number | 'any' | null>(null)
+  if (!data) return null
+  const selected = data.organizations.find((o) => o.id === data.selected_organization_id)
+
+  return (
+    <Stack gap="sm">
+      <Group justify="space-between" align="flex-end">
+        <Text size="sm" c="dimmed" maw={760}>
+          Har bir MGQB o'z narxlarini kiritadi (mahalliy xaridor taklifi, o'z shartnomasi). MGQB smetasida avval uning o'z narxi, bo'lmasa
+          kompaniya bo'yicha narx olinadi; boshqa MGQB narxlari ko'rinmaydi. Narx manbasi va sanasi bilan kiritiladi, eski narxlar tarixda
+          qoladi, tasdiqlangan smetalar o'zgarmaydi.
+        </Text>
+        <Group gap="sm" align="flex-end">
+          {data.can.view_all ? (
+            <Select
+              label="Kimning narxlari"
+              w={260}
+              allowDeselect={false}
+              data={[{ value: COMPANY, label: "Kompaniya bo'yicha" }, ...data.organizations.map((o) => ({ value: String(o.id), label: o.name }))]}
+              value={data.selected_organization_id === null ? COMPANY : String(data.selected_organization_id)}
+              onChange={(v) => setOrganization(v)}
+            />
+          ) : (
+            selected && (
+              <Text size="sm" fw={600}>
+                {selected.name} narxlari
+              </Text>
+            )
+          )}
+          {data.can.manage && (
+            <Button size="sm" leftSection={<IconPlus size={16} />} onClick={() => setAdding('any')}>
+              Narx kiritish
+            </Button>
+          )}
+        </Group>
+      </Group>
+      <Paper p={0}>
+        <Table.ScrollContainer minWidth={820}>
+          <Table fz="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Material</Table.Th>
+                <Table.Th ta="right">Amaldagi narx</Table.Th>
+                <Table.Th>Kimning narxi</Table.Th>
+                <Table.Th>Sanadan</Table.Th>
+                <Table.Th>Manba</Table.Th>
+                {data.selected_organization_id !== null && <Table.Th ta="right">Kompaniya bo'yicha</Table.Th>}
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.data.map((m) => (
+                <Table.Tr key={m.material_type_id}>
+                  <Table.Td fw={500}>{m.name}</Table.Td>
+                  <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
+                    {m.current ? (
+                      money(m.current, m.unit)
+                    ) : (
+                      <Text size="sm" c="dimmed" span>
+                        narx kiritilmagan
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>{m.current && <PriceOwner price={m.current} />}</Table.Td>
+                  <Table.Td>{m.current ? formatDate(m.current.valid_from) : '—'}</Table.Td>
+                  <Table.Td maw={280}>
+                    <Text size="sm" lineClamp={1}>
+                      {m.current?.source ?? '—'}
+                    </Text>
+                  </Table.Td>
+                  {data.selected_organization_id !== null && (
+                    <Table.Td ta="right" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                      {/* Only next to an MGQB's own price: otherwise the current price is the company one */}
+                      {m.company && m.current?.organization_id != null ? money(m.company, m.unit) : ''}
+                    </Table.Td>
+                  )}
+                  <Table.Td>
+                    {data.can.manage && (
+                      <Button size="compact-xs" variant="subtle" onClick={() => setAdding(m.material_type_id)}>
+                        Yangi narx
+                      </Button>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      </Paper>
+      {data.history.length > 0 && (
+        <>
+          <Text size="sm" fw={600} mt="sm">
+            Narxlar tarixi
+          </Text>
+          <Paper p={0}>
+            <Table.ScrollContainer minWidth={820}>
+              <Table fz="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Material</Table.Th>
+                    <Table.Th ta="right">Narx</Table.Th>
+                    <Table.Th>Kimning narxi</Table.Th>
+                    <Table.Th>Sanadan</Table.Th>
+                    <Table.Th>Manba</Table.Th>
+                    <Table.Th>Kiritgan</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {data.history.map((p) => (
+                    <Table.Tr key={p.id}>
+                      <Table.Td>{p.material}</Table.Td>
+                      <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
+                        {formatNumber(p.price, 2)}/{unitLabel(p.unit ?? '')}
+                      </Table.Td>
+                      <Table.Td>
+                        <PriceOwner price={p} />
+                      </Table.Td>
+                      <Table.Td>{formatDate(p.valid_from)}</Table.Td>
+                      <Table.Td>{p.source}</Table.Td>
+                      <Table.Td>{p.created_by ?? '—'}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </Paper>
+        </>
+      )}
+      {adding !== null && <PriceModal list={data} materialId={adding === 'any' ? null : adding} onClose={() => setAdding(null)} />}
+    </Stack>
+  )
+}
+
+function PriceModal({ list, materialId, onClose }: { list: MaterialPriceList; materialId: number | null; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [today] = useState(() => new Date().toISOString().slice(0, 10))
+  // Company-wide prices are entered centrally; an MGQB enters prices for itself
+  const owners = [
+    ...(list.can.manage_company ? [{ value: COMPANY, label: "Kompaniya bo'yicha (barcha MGQB uchun)" }] : []),
+    ...list.organizations.map((o) => ({ value: String(o.id), label: o.name })),
+  ]
+  const preferred = list.selected_organization_id === null ? COMPANY : String(list.selected_organization_id)
+  const form = useForm({
+    initialValues: {
+      owner: owners.some((o) => o.value === preferred) ? preferred : (owners[0]?.value ?? null),
+      material_type_id: materialId ? String(materialId) : (null as string | null),
+      price: '' as number | '',
+      valid_from: today as string | null,
+      source: '',
+      note: '',
+    },
+    validate: {
+      owner: (v) => (!v ? 'Kimning narxi ekanini tanlang' : null),
+      material_type_id: (v) => (!v ? 'Materialni tanlang' : null),
+      price: (v) => (v === '' || v <= 0 ? 'Narxni kiriting' : null),
+      source: (v) => (v.trim().length < 3 ? 'Manbani kiriting' : null),
+    },
+  })
+  const unit = list.data.find((m) => String(m.material_type_id) === form.values.material_type_id)?.unit
+  const save = useMutation({
+    mutationFn: async ({ owner, ...v }: typeof form.values) =>
+      api.post('/material-prices', {
+        ...v,
+        organization_id: owner === COMPANY ? null : Number(owner),
+        material_type_id: Number(v.material_type_id),
+        note: v.note || null,
+      }),
+    onSuccess: () => {
+      notifySuccess('Narx kiritildi')
+      void queryClient.invalidateQueries({ queryKey: ['material-prices'] })
+      onClose()
+    },
+    onError: (e) => form.setErrors(fieldErrors(e)),
+  })
+
+  return (
+    <Modal opened onClose={onClose} title={<Text fw={600}>Material narxi</Text>}>
+      <form onSubmit={form.onSubmit((v) => save.mutate(v))} noValidate>
+        <Stack gap="sm">
+          <Select
+            label="Kimning narxi"
+            required
+            allowDeselect={false}
+            disabled={owners.length === 1}
+            description={owners.length === 1 ? "Narx faqat shu tashkilot smetalarida qo'llanadi" : 'MGQB narxi shu MGQB smetalarida kompaniya narxidan ustun'}
+            data={owners}
+            {...form.getInputProps('owner')}
+            error={form.errors.owner ?? form.errors.organization_id}
+          />
+          <Select label="Material" required data={list.data.map((m) => ({ value: String(m.material_type_id), label: m.name }))} {...form.getInputProps('material_type_id')} />
+          <NumberInput
+            label={`Narx, so'm${unit ? ` / ${unitLabel(unit)}` : ''}`}
+            required
+            min={0}
+            decimalScale={2}
+            thousandSeparator=" "
+            {...form.getInputProps('price')}
+          />
+          <DateInput label="Amal qilish sanasi" required valueFormat="DD.MM.YYYY" {...form.getInputProps('valid_from')} />
+          <TextInput label="Manba" required placeholder="Birja kotirovkasi, xaridor taklifi, xarid shartnomasi" {...form.getInputProps('source')} />
+          <Textarea label="Izoh" autosize {...form.getInputProps('note')} />
+          <ApiErrorAlert error={save.error} />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>
+              Bekor qilish
+            </Button>
+            <Button type="submit" loading={save.isPending}>
+              Saqlash
             </Button>
           </Group>
         </Stack>

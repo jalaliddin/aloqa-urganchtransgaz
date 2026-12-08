@@ -28,6 +28,7 @@ class MetaController extends Controller
         Enums\ExpenseStatus::class, Enums\ExpenseAllocationMethod::class,
         Enums\HistoricalDismantlingStatus::class, Enums\HistoricalDismantlingKind::class, Enums\DatePrecision::class,
         Enums\EstimateStatus::class, Enums\EstimateQuantityMethod::class,
+        Enums\EstimateProtocolStatus::class, Enums\EstimateDirectiveStatus::class,
     ];
 
     public function __invoke(SettingsService $settings): JsonResponse

@@ -18,12 +18,15 @@ use App\Models\DismantlingExpense;
 use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
+use App\Models\EstimateDirective;
+use App\Models\EstimateProtocol;
 use App\Models\GasPipelineAsset;
 use App\Models\HistoricalDismantling;
 use App\Models\HistoricalImportBatch;
 use App\Models\Inspection;
 use App\Models\InspectionItem;
 use App\Models\MaterialItem;
+use App\Models\MaterialPrice;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialType;
 use App\Models\MeasurementUnit;
@@ -33,6 +36,7 @@ use App\Models\ParallelCableInstance;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WarehouseTransaction;
+use App\Policies\EstimateDecisionPolicy;
 use App\Services\MetalMassCalculator;
 use App\Support\Rbac;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -55,6 +59,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Stable, short type names in polymorphic columns, audit log and API
+        // Protocols and orders share one policy (auto-discovery maps a model to a policy of its own name)
+        Gate::policy(EstimateProtocol::class, EstimateDecisionPolicy::class);
+        Gate::policy(EstimateDirective::class, EstimateDecisionPolicy::class);
+
         Relation::enforceMorphMap([
             'organization' => Organization::class,
             'user' => User::class,
@@ -79,12 +87,15 @@ class AppServiceProvider extends ServiceProvider
             'material_type' => MaterialType::class,
             'dismantling_expense' => DismantlingExpense::class,
             'historical_dismantling' => HistoricalDismantling::class,
+            'material_price' => MaterialPrice::class,
             'historical_import_batch' => HistoricalImportBatch::class,
             'dismantling_estimate' => DismantlingEstimate::class,
             'dismantling_estimate_version' => DismantlingEstimateVersion::class,
             'dismantling_expense_category' => DismantlingExpenseCategory::class,
             'measurement_unit' => MeasurementUnit::class,
             'cable_incident_review' => CableIncidentReview::class,
+            'estimate_protocol' => EstimateProtocol::class,
+            'estimate_directive' => EstimateDirective::class,
         ]);
 
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());

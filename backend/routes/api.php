@@ -12,12 +12,14 @@ use App\Http\Controllers\Api\DismantlingEstimateController;
 use App\Http\Controllers\Api\DismantlingExpenseController;
 use App\Http\Controllers\Api\DismantlingOrderController;
 use App\Http\Controllers\Api\DocumentController;
+use App\Http\Controllers\Api\EstimateDecisionController;
 use App\Http\Controllers\Api\ExpenseDictionaryController;
 use App\Http\Controllers\Api\GasPipelineController;
 use App\Http\Controllers\Api\HistoricalDismantlingController;
 use App\Http\Controllers\Api\InspectionController;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\MaterialController;
+use App\Http\Controllers\Api\MaterialPriceController;
 use App\Http\Controllers\Api\MaterialTypeController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\MetalCompositionController;
@@ -143,8 +145,27 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('estimates/{estimate}/versions/{version}/return', [DismantlingEstimateController::class, 'returnVersion']);
         Route::post('estimates/{estimate}/versions/{version}/variant', [DismantlingEstimateController::class, 'variant']);
         Route::get('estimates/{estimate}/versions/{version}/export', [DismantlingEstimateController::class, 'export'])->middleware('throttle:exports');
+        Route::get('estimates/{estimate}/versions/{version}/feasibility', [DismantlingEstimateController::class, 'feasibility']);
+        Route::put('estimates/{estimate}/versions/{version}/feasibility', [DismantlingEstimateController::class, 'updateFeasibility']);
+        Route::get('estimates/{estimate}/versions/{version}/feasibility/export', [DismantlingEstimateController::class, 'feasibilityExport'])->middleware('throttle:exports');
+        Route::post('estimates/{estimate}/versions/{version}/protocols', [EstimateDecisionController::class, 'store']);
     });
 
+    // Commission protocol on an estimate and the order generated from it
+    Route::get('estimates/{estimate}/decisions', [EstimateDecisionController::class, 'index']);
+    Route::put('estimate-protocols/{protocol}', [EstimateDecisionController::class, 'update']);
+    Route::post('estimate-protocols/{protocol}/refresh', [EstimateDecisionController::class, 'refresh']);
+    Route::post('estimate-protocols/{protocol}/sign', [EstimateDecisionController::class, 'sign']);
+    Route::post('estimate-protocols/{protocol}/cancel', [EstimateDecisionController::class, 'cancel']);
+    Route::get('estimate-protocols/{protocol}/pdf', [EstimateDecisionController::class, 'protocolPdf'])->middleware('throttle:exports');
+    Route::post('estimate-protocols/{protocol}/directive', [EstimateDecisionController::class, 'storeDirective']);
+    Route::put('estimate-directives/{directive}', [EstimateDecisionController::class, 'updateDirective']);
+    Route::post('estimate-directives/{directive}/issue', [EstimateDecisionController::class, 'issueDirective']);
+    Route::post('estimate-directives/{directive}/cancel', [EstimateDecisionController::class, 'cancelDirective']);
+    Route::get('estimate-directives/{directive}/pdf', [EstimateDecisionController::class, 'directivePdf'])->middleware('throttle:exports');
+
+    Route::get('material-prices', [MaterialPriceController::class, 'index']);
+    Route::post('material-prices', [MaterialPriceController::class, 'store']);
     Route::get('expense-categories', [ExpenseDictionaryController::class, 'categories']);
     Route::post('expense-categories', [ExpenseDictionaryController::class, 'storeCategory']);
     Route::put('expense-categories/{category}', [ExpenseDictionaryController::class, 'updateCategory']);

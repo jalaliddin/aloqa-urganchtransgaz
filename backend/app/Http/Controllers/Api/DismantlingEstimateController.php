@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\EstimateQuantityMethod;
 use App\Enums\EstimateStatus;
 use App\Exports\EstimateExport;
+use App\Exports\FeasibilityExport;
 use App\Http\Controllers\Controller;
 use App\Models\CableLine;
 use App\Models\CableSegment;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Models\WarehouseRecoveryEstimate;
 use App\Services\AuditLogger;
 use App\Services\EstimateService;
+use App\Services\FeasibilityService;
 use App\Support\Format;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -238,6 +240,64 @@ class DismantlingEstimateController extends Controller
         abort_if($estimates->count() !== count(array_unique($data['ids'])), 404);
 
         return response()->json(['data' => $this->service->compare($estimates)]);
+    }
+
+    /** Does dismantling pay off: per metre, per variant, break-even, exchange sale, conclusion. */
+    public function feasibility(Request $request, DismantlingEstimate $estimate, DismantlingEstimateVersion $version, FeasibilityService $feasibility): JsonResponse
+    {
+        $this->authorize('view', $estimate);
+
+        return $this->feasibilityResponse($estimate, $version, $feasibility, $request->user());
+    }
+
+    public function updateFeasibility(Request $request, DismantlingEstimate $estimate, DismantlingEstimateVersion $version, FeasibilityService $feasibility): JsonResponse
+    {
+        $this->authorize('update', $estimate);
+        $money = ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'];
+        $data = $request->validate([
+            'value_basis' => ['sometimes', Rule::in(['metals', 'cable_whole'])],
+            'margin_percent' => ['sometimes', 'numeric', 'min:0', 'max:50', 'decimal:0,2'],
+            'contractor_price_per_m' => $money,
+            'contractor_price_source' => ['nullable', 'string', 'max:255', Rule::requiredIf(fn () => filled($request->input('contractor_price_per_m')))],
+            'contractor_supervision_cost' => $money,
+            'exchange_commission_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,4'],
+            'exchange_own_costs' => $money,
+            'exchange_buyer_cost_per_m' => $money,
+            'exchange_buyer_margin_percent' => ['nullable', 'numeric', 'min:0', 'max:99', 'decimal:0,2'],
+            'leave_annual_cost' => $money,
+            'leave_years' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ], ['contractor_price_source.required' => 'Pudratchi narxining manbasini kiriting (taklif, tender, shartnoma).']);
+        $this->service->updateFeasibility($version, $data, $request->user());
+
+        return $this->feasibilityResponse($estimate, $version->refresh(), $feasibility, $request->user());
+    }
+
+    public function feasibilityExport(Request $request, DismantlingEstimate $estimate, DismantlingEstimateVersion $version, FeasibilityService $feasibility, AuditLogger $audit): Response
+    {
+        $this->authorize('view', $estimate);
+        abort_unless($request->user()->can('reports.export'), 403);
+        $format = $request->validate(['format' => ['required', 'in:pdf,xlsx']])['format'];
+        $payload = ['estimate' => $this->brief($estimate), 'version' => $version, 'selection' => $this->selectionLabels($version->selection ?? []), 'f' => $feasibility->analyse($version)];
+        $audit->log('estimate_feasibility_exported', $version, null, ['format' => $format, 'version_no' => $version->version_no], null, $estimate->organization_id);
+        $name = "iqtisodiy-asoslash-{$estimate->number}-v{$version->version_no}";
+
+        if ($format === 'pdf') {
+            return Pdf::loadView('pdf.feasibility', $payload)->setPaper('a4', 'landscape')->download("{$name}.pdf");
+        }
+
+        return Excel::download(new FeasibilityExport($payload), "{$name}.xlsx");
+    }
+
+    private function feasibilityResponse(DismantlingEstimate $estimate, DismantlingEstimateVersion $version, FeasibilityService $feasibility, User $user): JsonResponse
+    {
+        return response()->json([
+            'data' => $feasibility->analyse($version),
+            'can' => [
+                'update' => $version->status->isEditable() && $user->can('update', $estimate),
+                'export' => $user->can('reports.export'),
+            ],
+        ]);
     }
 
     public function export(Request $request, DismantlingEstimate $estimate, DismantlingEstimateVersion $version, AuditLogger $audit): Response

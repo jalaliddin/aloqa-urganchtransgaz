@@ -26,11 +26,13 @@ use App\Models\CableLine;
 use App\Models\CableSegment;
 use App\Models\CableType;
 use App\Models\DismantlingEstimate;
+use App\Models\DismantlingEstimateVersion;
 use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
 use App\Models\GasPipelineAsset;
 use App\Models\Inspection;
+use App\Models\MaterialPrice;
 use App\Models\MaterialType;
 use App\Models\MeasurementUnit;
 use App\Models\Organization;
@@ -38,6 +40,7 @@ use App\Models\User;
 use App\Services\CableRegistryService;
 use App\Services\DismantlingWorkflow;
 use App\Services\DocumentService;
+use App\Services\EstimateDecisionService;
 use App\Services\EstimateService;
 use App\Services\ExpenseService;
 use App\Services\GeometryService;
@@ -102,7 +105,8 @@ class DemoSeeder extends Seeder
         $this->runWorkflows($registry, $inspections, $dismantling, $materials, $documents, $lines);
         $this->createIncidents($incidents, $documents, $lines);
         $this->createHistorical($documents, $lines);
-        $this->createEstimates($lines);
+        $approved = $this->createEstimates($lines);
+        $this->createDecisions($documents, $approved);
 
         Auth::guard('web')->logout();
         $this->command?->info('DEMO ma\'lumotlar yaratildi. Parol: '.$this->password());
@@ -281,13 +285,18 @@ class DemoSeeder extends Seeder
      */
     private function createCompositions(MetalCompositionService $service, array $types, array $lines): void
     {
+        // Steel armour: ferrous scrap, added the way an administrator adds a material (no code change)
+        MaterialType::query()->firstOrCreate(['code' => 'steel'], [
+            'name' => "Qora metall (po'lat zirh)", 'category' => 'metal', 'unit' => 'kg', 'is_composition' => true, 'is_active' => true,
+            'sort_order' => 55, 'notes' => "DEMO: zirhli kabellardagi po'lat lenta / sim.",
+        ]);
         $material = MaterialType::query()->pluck('id', 'code');
         // 0 = checked, the cable has none; null = not known yet (never treated as 0)
         $items = fn (array $values) => collect($values)->map(fn ($qty, $code) => ['material_type_id' => $material[$code], 'quantity_per_m' => $qty])->values()->all();
         $values = [
-            'MKSB 4x4x1.2' => ['aluminium' => '0', 'lead' => '1.8500', 'copper' => '0.3620'],
-            'MKPAB 7x4x1.05' => ['aluminium' => '0.4210', 'lead' => '0', 'copper' => '0.5480'],
-            'TZG 4x4x1.2' => ['aluminium' => null, 'lead' => '1.2040', 'copper' => '0.3620'],
+            'MKSB 4x4x1.2' => ['aluminium' => '0', 'lead' => '1.8500', 'copper' => '0.3620', 'steel' => '0.9500'],
+            'MKPAB 7x4x1.05' => ['aluminium' => '0.4210', 'lead' => '0', 'copper' => '0.5480', 'steel' => '1.1000'],
+            'TZG 4x4x1.2' => ['aluminium' => null, 'lead' => '1.2040', 'copper' => '0.3620', 'steel' => '0'],
         ];
 
         foreach ($values as $brand => $kg) {
@@ -420,12 +429,31 @@ class DemoSeeder extends Seeder
      *
      * @param  array<string, CableLine>  $lines
      */
-    private function createEstimates(array $lines): void
+    /** @return DismantlingEstimateVersion the approved version of estimate A */
+    private function createEstimates(array $lines): DismantlingEstimateVersion
     {
         $service = app(EstimateService::class);
         $category = DismantlingExpenseCategory::query()->pluck('id', 'code');
         $unit = MeasurementUnit::query()->pluck('id', 'code');
         $line = $lines['L2'];
+
+        // Price list (DEMO values, not real quotations): estimates take the price valid on the calculation date
+        $this->actAs('buxgalter');
+        $material = MaterialType::query()->pluck('id', 'code');
+        // No list price for whole cable: its price per metre depends on the brand and is entered per estimate
+        foreach (['copper' => '95000', 'lead' => '14000', 'aluminium' => '18000', 'steel' => '2800'] as $code => $price) {
+            MaterialPrice::query()->create([
+                'material_type_id' => $material[$code], 'price' => $price, 'currency' => 'UZS', 'valid_from' => now()->startOfMonth()->toDateString(),
+                'source' => 'DEMO narx — haqiqiy birja kotirovkasi emas', 'created_by' => $this->users['buxgalter']->id, 'is_demo' => true,
+            ]);
+        }
+        // MGQB-2 sells steel scrap to its own local buyer: its price applies to MGQB-2 estimates before the company-wide one
+        $this->actAs('mgqb2');
+        MaterialPrice::query()->create([
+            'material_type_id' => $material['steel'], 'organization_id' => $this->orgs['mgqb2']->id, 'price' => '3100', 'currency' => 'UZS',
+            'valid_from' => now()->startOfMonth()->toDateString(), 'source' => 'DEMO: mahalliy qora metall qabul qiluvchining taklifi',
+            'created_by' => $this->users['mgqb2']->id, 'is_demo' => true,
+        ]);
 
         $this->actAs('mgqb1');
         $estimate = $service->create([
@@ -435,10 +463,10 @@ class DemoSeeder extends Seeder
         ], $this->users['mgqb1']);
         $version = $estimate->currentVersion;
         foreach ([
-            ['labour', 'man_day', 'Brigada ish haqi (4 kishi)', 'per_physical_metre', '0.0040', null, '320000', 'DEMO norma: 1 kishi-kun / 250 kabel-m'],
-            ['vehicle', 'trip', "Kabel g'altaklarini omborga tashish", 'manual', null, '8', '450000', null],
-            ['machinery', 'machine_hour', 'Ekskavator', 'per_route_metre', '0.0060', null, '380000', 'DEMO norma: 1 mashina-soat / 166 trassa-m'],
-            ['fuel', 'litre', "Dizel yoqilg'isi", 'manual', null, '240', null, null],
+            ['labour', 'man_day', 'Brigada ish haqi (qazish, kabelni chiqarish)', 'per_physical_metre', '0.0300', null, '320000', 'DEMO norma: 1 kishi-kun / 33 kabel-m'],
+            ['vehicle', 'trip', "Kabel g'altaklarini omborga tashish", 'manual', null, '12', '450000', null],
+            ['machinery', 'machine_hour', 'Ekskavator', 'per_route_metre', '0.0200', null, '380000', 'DEMO norma: 1 mashina-soat / 50 trassa-m'],
+            ['fuel', 'litre', "Dizel yoqilg'isi", 'manual', null, '900', null, null],
         ] as $i => [$code, $u, $text, $method, $norm, $qty, $price, $normSource]) {
             $service->saveLine($version, [
                 'category_id' => $category[$code], 'unit_id' => $unit[$u], 'description' => $text, 'quantity_method' => $method,
@@ -449,8 +477,16 @@ class DemoSeeder extends Seeder
         // Fuel price not known yet: shown as "narx kiritilmagan" — then entered before submission
         $fuel = $version->lines()->where('category_id', $category['fuel'])->first();
         $service->saveLine($version, ['unit_price' => '11800', 'price_source' => 'DEMO yoqilg\'i cheki o\'rtachasi', 'price_date' => now()->toDateString()], $fuel);
-        $copper = $version->recovery()->whereHas('materialType', fn ($q) => $q->where('code', 'copper'))->first();
-        $service->updateRecovery($copper, ['expected_recovery_percent' => '95', 'unit_price' => '85000', 'price_source' => 'DEMO buxgalteriya bahosi', 'price_date' => now()->toDateString()]);
+        // Share of the material expected to reach the warehouse (losses in cutting and sorting)
+        foreach (['copper' => '95', 'lead' => '90'] as $code => $percent) {
+            $row = $version->recovery()->whereHas('materialType', fn ($q) => $q->where('code', $code))->first();
+            $service->updateRecovery($row, ['expected_recovery_percent' => $percent]);
+        }
+        $service->updateFeasibility($version->refresh(), [
+            'contractor_price_per_m' => '21000', 'contractor_price_source' => 'DEMO pudratchi tijorat taklifi',
+            'exchange_commission_percent' => '1', 'exchange_own_costs' => '4000000', 'exchange_buyer_margin_percent' => '15',
+            'leave_annual_cost' => '1500000', 'leave_years' => 5,
+        ], $this->users['mgqb1']);
 
         $service->submit($version->refresh(), $this->users['mgqb1']);
         $this->actAs('at');
@@ -469,7 +505,67 @@ class DemoSeeder extends Seeder
         $variant = $service->copyAsVariant($version->refresh(), [
             'variant_label' => 'B: faqat 1-uchastka', 'selection' => ['segment_ids' => [$line->segments()->orderBy('sequence')->value('id')]],
         ], $this->users['mgqb1']);
-        DismantlingEstimate::query()->whereKey([$estimate->id, $variant->id])->update(['is_demo' => true]);
+        // A thin cable with little copper and some steel: its scrap does not pay for the work (draft for discussion)
+        $thin = $lines['L7'];
+        $this->actAs('at');
+        $composition = app(MetalCompositionService::class)->submit($thin, [
+            'items' => collect(['aluminium' => '0', 'lead' => '0', 'copper' => '0.0310', 'steel' => '0.1800'])
+                ->map(fn ($qty, $code) => ['material_type_id' => $material[$code], 'quantity_per_m' => $qty])->values()->all(),
+            'source_type' => 'measurement', 'source_reference' => 'DEMO: 1 m namunani tortish natijasi',
+        ], $this->users['at']);
+        $composition->forceFill(['is_demo' => true])->saveQuietly();
+        $this->actAs('rahbar');
+        app(MetalCompositionService::class)->approve($composition, $this->users['rahbar'], 'DEMO');
+        // MGQB-2 prepares its own estimate with its own norms, rates and prices
+        $this->actAs('mgqb2');
+        $low = $service->create([
+            'title' => 'DEMO: '.$thin->registry_number.' (kam metalli kabel)', 'variant_label' => "A: o'z kuchimiz bilan",
+            'organization_id' => $thin->organization_id, 'selection' => ['line_ids' => [$thin->id]],
+            'description' => 'DEMO: qora metall va oz miqdordagi mis demontaj xarajatini qoplaydimi?',
+        ], $this->users['mgqb2']);
+        $lowVersion = $low->currentVersion;
+        foreach ([
+            ['labour', 'man_day', 'Brigada ish haqi', 'per_physical_metre', '0.0300', 'DEMO norma: 1 kishi-kun / 33 kabel-m', '320000'],
+            ['machinery', 'machine_hour', 'Ekskavator', 'per_route_metre', '0.0200', 'DEMO norma: 1 mashina-soat / 50 trassa-m', '380000'],
+        ] as $i => [$code, $u, $text, $method, $norm, $normSource, $price]) {
+            $service->saveLine($lowVersion, [
+                'category_id' => $category[$code], 'unit_id' => $unit[$u], 'description' => $text, 'quantity_method' => $method,
+                'norm_value' => $norm, 'norm_source' => $normSource, 'unit_price' => $price, 'price_source' => 'DEMO tarif, 2026',
+                'price_date' => now()->startOfYear()->toDateString(), 'sort_order' => $i,
+            ]);
+        }
+        foreach (['copper' => '90', 'steel' => '85'] as $code => $percent) {
+            $row = $lowVersion->recovery()->whereHas('materialType', fn ($q) => $q->where('code', $code))->first();
+            $service->updateRecovery($row, ['expected_recovery_percent' => $percent]);
+        }
+        $service->updateFeasibility($lowVersion->refresh(), ['exchange_commission_percent' => '1', 'exchange_own_costs' => '2000000', 'leave_annual_cost' => '400000', 'leave_years' => 5], $this->users['mgqb2']);
+        DismantlingEstimate::query()->whereKey([$estimate->id, $variant->id, $low->id])->update(['is_demo' => true]);
+
+        return $version->refresh();
+    }
+
+    /**
+     * Estimate A, approved: the commission protocol drafted from its figures, signed (DEMO scan attached), and the
+     * order drafted from it — left as a draft, its number is given when the signed paper is registered.
+     */
+    private function createDecisions(DocumentService $documents, DismantlingEstimateVersion $version): void
+    {
+        $service = app(EstimateDecisionService::class);
+        $this->actAs('mgqb1');
+        $protocol = $service->createProtocol($version, [
+            'meeting_date' => now()->subDays(2)->toDateString(),
+            'members' => [
+                ['full_name' => 'DEMO Komissiya raisi', 'position' => 'MGQB boshlig\'ining birinchi o\'rinbosari', 'role' => 'chair', 'opinion' => 'agree', 'note' => null],
+                ['full_name' => $this->users['buxgalter']->name, 'position' => 'Bosh buxgalter o\'rinbosari', 'role' => 'member', 'opinion' => 'agree', 'note' => null],
+                ['full_name' => $this->users['at']->name, 'position' => 'AT xizmati yetakchi muhandisi', 'role' => 'member', 'opinion' => 'agree', 'note' => null],
+                ['full_name' => $this->users['mgqb1']->name, 'position' => 'MGQB aloqa bo\'yicha mas\'ul', 'role' => 'secretary', 'opinion' => 'agree', 'note' => null],
+            ],
+        ], $this->users['mgqb1']);
+        $this->attach($documents, $protocol, DocumentType::CommissionProtocol, 'DEMO komissiya bayonnomasi (imzolangan skan)', 'mgqb1');
+        $service->signProtocol($protocol->refresh(), $this->users['mgqb1']);
+        $directive = $service->createDirective($protocol->refresh(), $this->users['mgqb1']);
+        $protocol->forceFill(['is_demo' => true])->saveQuietly();
+        $directive->forceFill(['is_demo' => true])->saveQuietly();
     }
 
     /** @param array<string, CableLine> $lines */

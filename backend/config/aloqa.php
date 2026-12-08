@@ -53,6 +53,12 @@ return [
         'currency' => env('EXPENSE_CURRENCY', 'UZS'),
     ],
 
+    // Economic feasibility of dismantling: a variant within ±margin of break-even is reported as "chegarada"
+    // (borderline) instead of a firm yes / no. Stored in each estimate version when it is first calculated.
+    'feasibility' => [
+        'margin_percent' => (float) env('FEASIBILITY_MARGIN_PERCENT', 10),
+    ],
+
     'documents' => [
         'disk' => 'local',
         'max_kb' => (int) env('DOCUMENT_MAX_KB', 51200),

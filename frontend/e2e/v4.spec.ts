@@ -59,6 +59,8 @@ test('approved estimate: SMETA marking, cost per cable-metre, materials forecast
   await page.getByRole('row').filter({ hasText: 'A: butun liniya' }).click()
   await expect(page.getByText('SMETA / TAXMINIY HISOB-KITOB')).toBeVisible()
   await expect(page.getByText('Demontaj uchun qoldiq').first()).toBeVisible()
+  // The estimate opens on the pay-off analysis; the cost lines are the next tab
+  await page.getByRole('tab', { name: '1. Xarajatlar smetasi' }).click()
   await expect(page.getByText('Jami smeta', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(/so'm\/m$/).first()).toBeVisible()
 
@@ -85,6 +87,7 @@ test('a new estimate is calculated on the remaining cable; a line without price 
   await dialog.getByRole('button', { name: 'Hisoblash va yaratish' }).click()
   await expect(page.getByText('SMETA / TAXMINIY HISOB-KITOB')).toBeVisible()
 
+  await page.getByRole('tab', { name: '1. Xarajatlar smetasi' }).click()
   await page.getByRole('button', { name: "Satr qo'shish" }).click()
   const line = page.getByRole('dialog')
   await line.getByRole('combobox', { name: 'Toifa' }).click()

@@ -13,6 +13,8 @@ use App\Models\CableType;
 use App\Models\DismantlingExpense;
 use App\Models\DismantlingOrder;
 use App\Models\Document;
+use App\Models\EstimateDirective;
+use App\Models\EstimateProtocol;
 use App\Models\HistoricalDismantling;
 use App\Models\Inspection;
 use App\Models\InspectionItem;
@@ -41,6 +43,8 @@ final class DocumentService
         'cable_incident' => ['model' => CableIncident::class, 'ability' => 'attachDocuments'],
         'dismantling_expense' => ['model' => DismantlingExpense::class, 'ability' => 'attachDocuments'],
         'historical_dismantling' => ['model' => HistoricalDismantling::class, 'ability' => 'attachDocuments'],
+        'estimate_protocol' => ['model' => EstimateProtocol::class, 'ability' => 'attachDocuments'],
+        'estimate_directive' => ['model' => EstimateDirective::class, 'ability' => 'attachDocuments'],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}

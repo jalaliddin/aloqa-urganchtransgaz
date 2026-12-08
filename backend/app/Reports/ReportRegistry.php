@@ -23,6 +23,7 @@ final class ReportRegistry
         IncidentMetalReport::class,
         DismantlingCostsReport::class,
         EstimatesReport::class,
+        EstimateFeasibilityReport::class,
         WarehouseForecastReport::class,
         EstimateVsFactReport::class,
         HistoricalDismantlingReport::class,

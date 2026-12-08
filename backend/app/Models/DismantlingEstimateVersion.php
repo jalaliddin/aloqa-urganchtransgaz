@@ -16,7 +16,7 @@ class DismantlingEstimateVersion extends Model
     use Auditable;
 
     protected $fillable = [
-        'estimate_id', 'version_no', 'status', 'selection', 'snapshot', 'calculated_at', 'currency', 'notes', 'prepared_by',
+        'estimate_id', 'version_no', 'status', 'selection', 'snapshot', 'feasibility', 'calculated_at', 'currency', 'notes', 'prepared_by',
         'submitted_by', 'submitted_at', 'technical_checked_by', 'technical_checked_at', 'technical_comment', 'prices_checked_by',
         'prices_checked_at', 'prices_comment', 'approved_by', 'approved_at', 'approval_comment', 'returned_by', 'returned_at', 'return_reason',
     ];
@@ -27,6 +27,7 @@ class DismantlingEstimateVersion extends Model
             'status' => EstimateStatus::class,
             'selection' => 'array',
             'snapshot' => 'array',
+            'feasibility' => 'array',
             'calculated_at' => 'datetime',
             'submitted_at' => 'datetime',
             'technical_checked_at' => 'datetime',

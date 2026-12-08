@@ -16,6 +16,7 @@ use App\Models\DismantlingExpense;
 use App\Models\DismantlingExpenseCategory;
 use App\Models\DismantlingOrder;
 use App\Models\MaterialItem;
+use App\Models\MaterialPrice;
 use App\Models\MaterialType;
 use App\Models\ParallelCableInstance;
 use App\Models\User;
@@ -53,6 +54,16 @@ final class EstimateService
         'line' => 'Satr summasi = miqdor × birlik narxi (narx kiritilmagan satr summaga qo\'shilmaydi)',
         'norm' => 'Normativ miqdor = norma × qoldiq kabel-metr (yoki trassa-metr)',
         'per_metre' => '1 kabel-metr xarajati = jami smeta / qoldiq kabel-metr',
+    ];
+
+    /** Prefix of a recovery price taken from the price list: such prices follow the list until the version is frozen. */
+    public const PRICE_LIST_SOURCE = "Narxlar ma'lumotnomasi";
+
+    /** Inputs of the variant comparison that a user may change (FeasibilityService). */
+    public const FEASIBILITY_FIELDS = [
+        'value_basis', 'margin_percent', 'contractor_price_per_m', 'contractor_price_source', 'contractor_supervision_cost',
+        'exchange_commission_percent', 'exchange_own_costs', 'exchange_buyer_cost_per_m', 'exchange_buyer_margin_percent',
+        'leave_annual_cost', 'leave_years', 'note',
     ];
 
     public function __construct(
@@ -136,6 +147,11 @@ final class EstimateService
                 'line_registry_number' => $c->segment->cableLine?->registry_number,
                 'route_m' => app(CableLengthService::class)->route($c->segment),
                 'cable_type' => $c->cableType?->name ?? $c->segment->cableLine?->cableType?->name,
+                // For the feasibility check of an exchange sale and for per-segment conclusions
+                'usage_status' => $c->effectiveUsageStatus()->value,
+                'inspection_status' => $c->segment->inspection_status?->value,
+                'is_complex' => $c->segment->isComplex(),
+                'risk_level' => $c->segment->risk_level?->value,
                 'per_metre' => $materials->mapWithKeys(fn (MaterialType $m) => [$m->code => $resolved[$c->id][$m->id]['quantity']])->all(),
             ];
         })->values();
@@ -176,6 +192,12 @@ final class EstimateService
                     'formulas' => self::FORMULAS,
                 ],
                 'calculated_at' => now(),
+                // Defaults stored once, so a later configuration change does not alter this version's conclusion
+                'feasibility' => [
+                    'value_basis' => 'metals',
+                    'margin_percent' => (string) config('aloqa.feasibility.margin_percent'),
+                    ...($version->feasibility ?? []),
+                ],
             ])->save();
 
             foreach ($version->lines()->get() as $line) {
@@ -525,6 +547,23 @@ final class EstimateService
                 'status' => $version->status->value,
                 'totals' => $version->snapshot['totals'] ?? [],
                 'summary' => $summary,
+                // What a manager compares first: does it pay off, which variant, can it go to the exchange
+                'feasibility' => (function () use ($version) {
+                    $f = app(FeasibilityService::class)->analyse($version);
+
+                    return [
+                        'own_verdict' => $f['own_verdict'],
+                        'own_verdict_label' => $f['own_verdict_label'],
+                        'value_per_m' => $f['per_metre']['value_lo'],
+                        'value_complete' => $f['per_metre']['value_complete'],
+                        'cost_per_m' => $f['per_metre']['cost_lo'],
+                        'net_per_m' => $f['per_metre']['net'],
+                        'variants' => collect($f['variants'])->map(fn ($v) => ['key' => $v['key'], 'label' => $v['label'], 'net_lo' => $v['net_lo'], 'net_hi' => $v['net_hi'], 'net_exact' => $v['net_exact'], 'verdict' => $v['verdict'], 'verdict_label' => $v['verdict_label']])->all(),
+                        'recommended' => $f['recommended'],
+                        'exchange_answer' => $f['exchange']['answer'],
+                        'exchange_answer_label' => $f['exchange']['answer_label'],
+                    ];
+                })(),
                 'materials' => $version->recovery()->with('materialType:id,code,name')->get()->map(fn ($r) => [
                     'code' => $r->materialType->code, 'name' => $r->materialType->name, 'unit' => $r->unit,
                     'theoretical' => $r->theoretical_quantity !== null ? (string) $r->theoretical_quantity : null,
@@ -627,9 +666,22 @@ final class EstimateService
         if ($cable) {
             $targets->prepend(['id' => $cable->id, 'unit' => $cable->unit, 'theoretical' => $totals['remaining_m'], 'known' => $totals['known_remaining_m']], 'cable_whole');
         }
+        // The estimate's own organization prices first (an MGQB's buyers and contracts), then the company-wide ones
+        $prices = MaterialPrice::current($version->currency, $version->estimate->organization_id);
         foreach ($targets as $t) {
             $row = WarehouseRecoveryEstimate::query()->firstOrNew(['version_id' => $version->id, 'material_type_id' => $t['id']]);
             $row->fill(['unit' => $t['unit'], 'theoretical_quantity' => $t['theoretical'], 'theoretical_known_part' => $t['known']]);
+            // A price from the price list fills an empty price and follows the list; a price entered by hand is kept
+            $listed = $prices[$t['id']] ?? null;
+            $fromList = $row->unit_price === null || str_starts_with((string) $row->price_source, self::PRICE_LIST_SOURCE);
+            if ($fromList && $listed !== null) {
+                $row->fill([
+                    'unit_price' => (string) $listed->price,
+                    'price_currency' => $listed->currency,
+                    'price_source' => self::PRICE_LIST_SOURCE.' ('.$listed->levelLabel().'): '.$listed->source,
+                    'price_date' => $listed->valid_from->toDateString(),
+                ]);
+            }
             $this->computeRecovery($row)->save();
         }
         $version->recovery()->whereNotIn('material_type_id', $targets->pluck('id'))->delete();
@@ -681,8 +733,28 @@ final class EstimateService
         $version->forceFill(['snapshot' => [...($version->snapshot ?? []), 'warnings' => $this->warnings($version)]])->save();
     }
 
+    /**
+     * Inputs of the variant comparison (contractor price, exchange terms, leave-in-place costs). Money and percentages
+     * are kept as decimal strings; an empty value is "not entered", never 0.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateFeasibility(DismantlingEstimateVersion $version, array $data, User $user): DismantlingEstimateVersion
+    {
+        $this->assertEditable($version);
+        $old = $version->feasibility;
+        $values = collect(Arr::only($data, self::FEASIBILITY_FIELDS))
+            ->map(fn ($v) => $v === '' ? null : (is_numeric($v) && ! is_string($v) ? (string) $v : $v))
+            ->all();
+        $version->forceFill(['feasibility' => [...($version->feasibility ?? []), ...$values]])->save();
+        $this->audit->log('estimate_feasibility_updated', $version, $old, $version->feasibility, null, $version->estimate->organization_id);
+
+        return $version;
+    }
+
     private function copyInputs(DismantlingEstimateVersion $source, DismantlingEstimateVersion $target): void
     {
+        $target->forceFill(['feasibility' => $source->feasibility])->save();
         foreach ($source->lines()->get() as $line) {
             $target->lines()->create(Arr::only($line->getAttributes(), [...self::LINE_FIELDS, 'amount']));
         }

@@ -26,5 +26,5 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/reports', labelKey: 'nav.reports', icon: <IconChartBar size={18} />, permissions: ['reports.view'] },
   { to: '/users', labelKey: 'nav.users', icon: <IconUsers size={18} />, permissions: ['users.manage'] },
   { to: '/audit', labelKey: 'nav.audit', icon: <IconHistory size={18} />, permissions: ['audit.view', 'alerts.view'] },
-  { to: '/settings', labelKey: 'nav.settings', icon: <IconSettings size={18} />, permissions: ['settings.manage', 'expense_dictionaries.manage'] },
+  { to: '/settings', labelKey: 'nav.settings', icon: <IconSettings size={18} />, permissions: ['settings.manage', 'expense_dictionaries.manage', 'material_prices.manage'] },
 ]

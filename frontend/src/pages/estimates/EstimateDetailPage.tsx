@@ -21,6 +21,8 @@ import { useLineSearch } from '@/components/registry/useLineSearch'
 import { formatDate, formatDateTime, formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatPercent, unitLabel } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 import { CostTotal } from './EstimatesPage'
+import { DecisionTab } from './DecisionTab'
+import { FeasibilityTab } from './FeasibilityTab'
 
 type Action = { path: string; label: string; done: string; color?: string; comment?: boolean }
 
@@ -44,6 +46,7 @@ export default function EstimateDetailPage() {
   const base = `/estimates/${e.id}/versions/${v.id}`
   const set = (next: EstimateDetail) => {
     queryClient.setQueryData(key, next)
+    void queryClient.invalidateQueries({ queryKey: ['estimate-feasibility', next.version.id] })
     void queryClient.invalidateQueries({ queryKey: ['estimates'] })
   }
   const run = (action: Action) => {
@@ -203,14 +206,19 @@ export default function EstimateDetailPage() {
         )}
       </Paper>
 
-      <Tabs defaultValue="costs" keepMounted={false}>
+      <Tabs defaultValue="feasibility" keepMounted={false}>
         <Tabs.List mb="md">
+          <Tabs.Tab value="feasibility">O'zini oqlaydimi? Variantlar va xulosa</Tabs.Tab>
           <Tabs.Tab value="costs">1. Xarajatlar smetasi</Tabs.Tab>
           <Tabs.Tab value="materials">2. Materiallar va ombor prognozi</Tabs.Tab>
           <Tabs.Tab value="objects">Kabellar ({t?.cable_count ?? 0})</Tabs.Tab>
           <Tabs.Tab value="fact">Smeta va fakt</Tabs.Tab>
           <Tabs.Tab value="approvals">Tekshiruv va tasdiq</Tabs.Tab>
+          <Tabs.Tab value="decision">Bayonnoma va buyruq</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="feasibility">
+          <FeasibilityTab e={e} />
+        </Tabs.Panel>
         <Tabs.Panel value="costs">
           <CostsTab e={e} base={base} onChange={set} />
         </Tabs.Panel>
@@ -225,6 +233,9 @@ export default function EstimateDetailPage() {
         </Tabs.Panel>
         <Tabs.Panel value="approvals">
           <ApprovalsTab e={e} />
+        </Tabs.Panel>
+        <Tabs.Panel value="decision">
+          <DecisionTab e={e} />
         </Tabs.Panel>
       </Tabs>
 

@@ -17,7 +17,7 @@ import { ReasonModal } from '@/components/common/ReasonModal'
 import { ApiErrorAlert, PageSkeleton } from '@/components/common/States'
 import { formatLength } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
-import { ExpenseCategories, MaterialTypes, MeasurementUnits } from './DictionaryTabs'
+import { ExpenseCategories, MaterialPrices, MaterialTypes, MeasurementUnits } from './DictionaryTabs'
 
 export default function SettingsPage() {
   const { can } = useAuth()
@@ -32,6 +32,9 @@ export default function SettingsPage() {
           { value: 'materials', label: 'Material turlari', panel: <MaterialTypes /> },
           { value: 'rules', label: 'Biznes qoidalari', panel: <Rules /> },
         ]
+      : []),
+    ...(can('material_prices.manage') || can('settings.manage')
+      ? [{ value: 'prices', label: 'Material narxlari', panel: <MaterialPrices /> }]
       : []),
     ...(can('expense_dictionaries.manage')
       ? [
