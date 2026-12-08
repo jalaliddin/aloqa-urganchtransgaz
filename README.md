@@ -340,7 +340,13 @@ sun'iy yo'ldosh va gibrid qatlamlar o'chadi.
 - **Demontaj smetalari va prognoz** (`/estimates`): demontajdan oldin liniya, uchastka, kabel yoki butun MGQB bo'yicha taxminiy hisob —
   faqat qoldiq kabel bo'yicha. Ikki mustaqil qism: (1) xarajat satrlari — toifa, birlik, miqdor (qo'lda yoki tasdiqlangan norma ×
   kabel-m/trassa-m, formula va manbasi bilan), birlik narxi (manbasi va sanasi bilan; kiritilmagan narx "narx kiritilmagan", 0 emas),
-  toifa bo'yicha va jami summa, 1 fizik kabel-metr xarajati; (2) omborga topshirish prognozi — kabel (butun) va har bir material
+  toifa bo'yicha va jami summa, 1 fizik kabel-metr xarajati. Trassa-metr normasi (qazish, ekskavator) **ish trassasiga** qo'llanadi:
+  har uchastkada trassa × undagi kabellarning eng katta qoldiq ulushi (parallel kabellar bitta transheyada; kabeli qolmagan uchastka
+  qo'shilmaydi). Qo'lda kiritilgan miqdor qaysi hajm (kabel-m) uchun kiritilgani saqlanadi: variant yoki yangi versiyada hajm
+  o'zgarsa, miqdor avtomatik o'zgartirilmaydi — satr "Miqdorni tekshiring" deb belgilanadi va u ochib saqlanmaguncha smeta tekshiruvga
+  yuborilmaydi (oynada "hajmga mutanosib" hisoblash tugmasi bor). Satr, material prognozi, variant ma'lumotlari va haqiqiy xarajat
+  oynalarida hisob-kitob yozib turilganda bosqichma-bosqich ko'rsatiladi (miqdor = norma × metr, summa = miqdor × narx, 1 metrga),
+  server bilan bir xil yaxlitlash qoidasida; norma "1 kishi-kun necha metrga yetadi" ko'rinishida ham kiritiladi; (2) omborga topshirish prognozi — kabel (butun) va har bir material
   bo'yicha nazariy miqdor, foydalanuvchi kiritgan qaytarish %, buxgalteriya bahosi bo'lsa qiymat. Sof natija faqat ikkala tomon to'liq
   baholangan, narxlar tekshirilgan va bir valyutada bo'lsa alohida ko'rsatiladi (kabel butun va tarkibidagi metall birga baholanmaydi).
   Jarayon: qoralama → tekshiruvda (texnik tekshiruv — AT xizmati/komissiya, narx tekshiruvi — buxgalteriya; tayyorlovchidan boshqa

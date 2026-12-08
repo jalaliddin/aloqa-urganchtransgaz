@@ -61,6 +61,17 @@ export function formatPercent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : `${grouped(value, 1)} %`
 }
 
+/** A plain number with up to `maxDigits` decimals, trailing zeros trimmed: "0,030303", "302,04", "12". */
+export function formatTrimmed(value: string | number | null | undefined, maxDigits = 3): string {
+  const n = toNumber(value)
+  return n === null ? '—' : grouped(n, maxDigits, true)
+}
+
+/** Currency code as people say it: UZS → so'm. */
+export function currencyLabel(currency: string | null | undefined): string {
+  return !currency || currency === 'UZS' ? "so'm" : currency
+}
+
 export function formatQuantity(value: string | number | null | undefined, unitLabel: string): string {
   const n = toNumber(value)
   return n === null ? '—' : `${grouped(n, 3, true)} ${unitLabel}`

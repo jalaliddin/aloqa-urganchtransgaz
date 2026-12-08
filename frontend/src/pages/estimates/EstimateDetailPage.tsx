@@ -1,16 +1,15 @@
 import {
-  ActionIcon, Alert, Badge, Button, Group, Modal, MultiSelect, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Tabs, Text, Textarea,
+  ActionIcon, Alert, Badge, Button, Group, Modal, MultiSelect, Paper, Select, SimpleGrid, Stack, Table, Tabs, Text, Textarea,
   TextInput, Timeline, Title, Tooltip,
 } from '@mantine/core'
-import { DateInput } from '@mantine/dates'
 import { useForm } from '@mantine/form'
 import { modals } from '@mantine/modals'
 import { IconAlertTriangle, IconDownload, IconEdit, IconInfoCircle, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { api, ApiError, downloadFile } from '@/api/client'
-import type { DismantlingOrder, EstimateDetail, EstimateLine, ExpenseCategory, MeasurementUnit, Paginated, PlanVsFact, RecoveryRow } from '@/api/types'
+import { api, downloadFile } from '@/api/client'
+import type { DismantlingOrder, EstimateDetail, EstimateLine, Paginated, PlanVsFact, RecoveryRow } from '@/api/types'
 import { notifyError, notifySuccess } from '@/components/common/notify'
 import { PageHeader } from '@/components/common/PageHeader'
 import { ReasonModal } from '@/components/common/ReasonModal'
@@ -18,9 +17,10 @@ import { ApiErrorAlert, ErrorState, PageSkeleton } from '@/components/common/Sta
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { QuantityValue } from '@/components/metal/MetalValue'
 import { useLineSearch } from '@/components/registry/useLineSearch'
-import { formatDate, formatDateTime, formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatPercent, unitLabel } from '@/lib/format'
+import { formatDate, formatDateTime, formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatPercent, formatTrimmed, unitLabel } from '@/lib/format'
 import { useEnum } from '@/lib/meta'
 import { CostTotal } from './EstimatesPage'
+import { LineModal, RecoveryModal } from './CostInputs'
 import { DecisionTab } from './DecisionTab'
 import { FeasibilityTab } from './FeasibilityTab'
 
@@ -291,10 +291,17 @@ function CostsTab({ e, base, onChange }: { e: EstimateDetail; base: string; onCh
   return (
     <Paper p="md">
       <Group justify="space-between" mb="sm">
-        <Text size="sm" c="dimmed" maw={720}>
-          Har bir xarajat alohida satr: miqdor qo'lda yoki tasdiqlangan norma × metr, birlik narxi manbasi bilan. Narx kiritilmagan satr
-          summaga 0 deb qo'shilmaydi.
-        </Text>
+        <Stack gap={2} maw={760}>
+          <Text size="sm">
+            Har bir xarajat — alohida satr: <b>summa = miqdor × 1 birlik narxi</b>. Miqdor qo'lda kiritiladi yoki normadan hisoblanadi: norma ×
+            demontaj qilinadigan kabel ({formatTrimmed(v.snapshot?.totals.remaining_m, 2)} kabel-m) yoki × ish trassasi (
+            {formatTrimmed(v.snapshot ? (v.snapshot.totals.work_route_m !== undefined ? v.snapshot.totals.work_route_m : v.snapshot.totals.route_m) : null, 2)}{' '}
+            trassa-m, faqat kabel qolgan qismi).
+          </Text>
+          <Text size="xs" c="dimmed">
+            Narx yoki miqdor kiritilmagan satr jamiga 0 deb qo'shilmaydi — jami "kamida" deb ko'rsatiladi.
+          </Text>
+        </Stack>
         {e.can.update && (
           <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')}>
             Satr qo'shish
@@ -308,7 +315,7 @@ function CostsTab({ e, base, onChange }: { e: EstimateDetail; base: string; onCh
               <Table.Th>Toifa va tavsif</Table.Th>
               <Table.Th>Hisoblash</Table.Th>
               <Table.Th ta="right">Miqdor</Table.Th>
-              <Table.Th ta="right">Birlik narxi</Table.Th>
+              <Table.Th ta="right">1 birlik narxi</Table.Th>
               <Table.Th ta="right">Summa</Table.Th>
               <Table.Th>Narx manbasi</Table.Th>
               <Table.Th />
@@ -326,11 +333,22 @@ function CostsTab({ e, base, onChange }: { e: EstimateDetail; base: string; onCh
                     {l.responsible_organization ? ` (${l.responsible_organization})` : ''}
                   </Text>
                 </Table.Td>
-                <Table.Td maw={260}>
-                  <Text size="xs">{methods.label(l.quantity_method)}</Text>
+                <Table.Td maw={300}>
                   <Text size="xs" c="dimmed">
-                    {l.formula}
+                    {methods.label(l.quantity_method)}
                   </Text>
+                  <Text size="xs">{l.formula}</Text>
+                  {l.needs_review && (
+                    <Tooltip
+                      multiline
+                      w={300}
+                      label={`Miqdor ${formatTrimmed(l.quantity_scope_m, 2)} kabel-m uchun kiritilgan, bu smetada ${formatTrimmed(v.snapshot?.totals.remaining_m, 2)} kabel-m. Satrni ochib tekshiring va saqlang — shundan keyin tekshiruvga yuborish mumkin.`}
+                    >
+                      <Badge color="orange" variant="light" tt="none" mt={2}>
+                        Miqdorni tekshiring: hajm o'zgargan
+                      </Badge>
+                    </Tooltip>
+                  )}
                   {l.norm_source && (
                     <Text size="xs" c="dimmed">
                       Norma: {l.norm_source}
@@ -338,9 +356,9 @@ function CostsTab({ e, base, onChange }: { e: EstimateDetail; base: string; onCh
                   )}
                 </Table.Td>
                 <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
-                  {l.quantity === null ? <Text size="sm" c="orange.8">noma'lum</Text> : `${formatNumber(l.quantity, 3)} ${l.unit ?? ''}`}
+                  {l.quantity === null ? <Text size="sm" c="orange.8">noma'lum</Text> : `${formatTrimmed(l.quantity, 3)} ${l.unit ?? ''}`}
                 </Table.Td>
-                <Table.Td ta="right">
+                <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
                   {l.unit_price === null ? (
                     <Badge color="orange" variant="light" tt="none">
                       narx kiritilmagan
@@ -408,126 +426,6 @@ function CostsTab({ e, base, onChange }: { e: EstimateDetail; base: string; onCh
       </Table>
       {editing && <LineModal e={e} base={base} line={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={onChange} />}
     </Paper>
-  )
-}
-
-function useDictionaries() {
-  const categories = useQuery({ queryKey: ['expense-categories'], queryFn: async () => (await api.get<{ data: ExpenseCategory[] }>('/expense-categories')).data.data })
-  const units = useQuery({ queryKey: ['measurement-units'], queryFn: async () => (await api.get<{ data: MeasurementUnit[] }>('/measurement-units')).data.data })
-  return { categories: categories.data ?? [], units: units.data ?? [] }
-}
-
-function LineModal({ e, base, line, onClose, onSaved }: { e: EstimateDetail; base: string; line: EstimateLine | null; onClose: () => void; onSaved: (e: EstimateDetail) => void }) {
-  const methods = useEnum('estimate_quantity_method')
-  const { categories, units } = useDictionaries()
-  const form = useForm({
-    initialValues: {
-      category_id: line ? String(line.category_id) : (null as string | null),
-      description: line?.description ?? '',
-      unit_id: line ? String(line.unit_id) : (null as string | null),
-      quantity_method: line?.quantity_method ?? 'manual',
-      norm_value: line?.norm_value ? Number(line.norm_value) : ('' as number | ''),
-      norm_source: line?.norm_source ?? '',
-      quantity: line?.quantity && line.quantity_method === 'manual' ? Number(line.quantity) : ('' as number | ''),
-      unit_price: line?.unit_price ? Number(line.unit_price) : ('' as number | ''),
-      price_source: line?.price_source ?? '',
-      price_date: line?.price_date ?? (null as string | null),
-      basis: line?.basis ?? '',
-      note: line?.note ?? '',
-    },
-    validate: {
-      category_id: (v) => (!v ? 'Toifani tanlang' : null),
-      unit_id: (v) => (!v ? 'Birlikni tanlang' : null),
-      description: (v) => (v.trim().length < 3 ? 'Tavsifni kiriting' : null),
-    },
-  })
-  const category = categories.find((c) => String(c.id) === form.values.category_id)
-  const remaining = e.version.snapshot?.totals.remaining_m
-  const route = e.version.snapshot?.totals.route_m
-  const save = useMutation({
-    mutationFn: async (v: typeof form.values) => {
-      const body = {
-        category_id: Number(v.category_id),
-        description: v.description.trim(),
-        unit_id: Number(v.unit_id),
-        quantity_method: v.quantity_method,
-        norm_value: v.quantity_method === 'manual' || v.norm_value === '' ? null : v.norm_value,
-        norm_source: v.quantity_method === 'manual' ? null : v.norm_source || null,
-        quantity: v.quantity_method === 'manual' && v.quantity !== '' ? v.quantity : null,
-        unit_price: v.unit_price === '' ? null : v.unit_price,
-        price_source: v.price_source || null,
-        price_date: v.price_date,
-        basis: v.basis || null,
-        note: v.note || null,
-      }
-      return (line ? await api.put<{ data: EstimateDetail }>(`/estimate-lines/${line.id}`, body) : await api.post<{ data: EstimateDetail }>(`${base}/lines`, body)).data.data
-    },
-    onSuccess: (next) => {
-      onSaved(next)
-      onClose()
-    },
-    onError: (err) => err instanceof ApiError && form.setErrors(Object.fromEntries(Object.entries(err.fieldErrors).map(([k, v]) => [k, v[0]]))),
-  })
-
-  return (
-    <Modal opened onClose={onClose} size="xl" title={<Text fw={600}>{line ? 'Satrni tahrirlash' : 'Xarajat satri'}</Text>}>
-      <form onSubmit={form.onSubmit((v) => save.mutate(v))} noValidate>
-        <Stack gap="sm">
-          <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Select
-              label="Toifa"
-              required
-              data={categories.filter((c) => c.is_active).map((c) => ({ value: String(c.id), label: c.name }))}
-              {...form.getInputProps('category_id')}
-              onChange={(val) => {
-                form.setFieldValue('category_id', val)
-                const c = categories.find((x) => String(x.id) === val)
-                if (c?.default_unit_id) form.setFieldValue('unit_id', String(c.default_unit_id))
-              }}
-            />
-            <Select
-              label="O'lchov birligi"
-              required
-              data={units.filter((u) => u.is_active && (!category || category.unit_ids.length === 0 || category.unit_ids.includes(u.id))).map((u) => ({ value: String(u.id), label: u.name }))}
-              {...form.getInputProps('unit_id')}
-            />
-          </SimpleGrid>
-          <TextInput label="Tavsif" required placeholder="Masalan: brigada ish haqi, 4 kishi" {...form.getInputProps('description')} />
-          <Select label="Miqdorni aniqlash" allowDeselect={false} data={methods.selectData} {...form.getInputProps('quantity_method')} />
-          {form.values.quantity_method === 'manual' ? (
-            <NumberInput label="Miqdor" description="Bo'sh — hali aniqlanmagan" min={0} decimalScale={3} thousandSeparator=" " {...form.getInputProps('quantity')} />
-          ) : (
-            <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              <NumberInput
-                label={form.values.quantity_method === 'per_physical_metre' ? 'Norma, 1 kabel-metrga' : 'Norma, 1 trassa-metrga'}
-                description={`× ${form.values.quantity_method === 'per_physical_metre' ? `${formatLength(remaining)} kabel` : `${formatLength(route)} trassa`}`}
-                required
-                min={0}
-                decimalScale={6}
-                {...form.getInputProps('norm_value')}
-              />
-              <TextInput label="Norma manbasi" required placeholder="Tasdiqlangan normativ hujjat" {...form.getInputProps('norm_source')} />
-            </SimpleGrid>
-          )}
-          <SimpleGrid cols={{ base: 1, sm: 3 }}>
-            <NumberInput label={`Birlik narxi, ${e.version.currency}`} description="Bo'sh — narx kiritilmagan" min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('unit_price')} />
-            <TextInput label="Narx manbasi" placeholder="Tarif, shartnoma, prays-list" {...form.getInputProps('price_source')} />
-            <DateInput label="Narx amal qilish sanasi" valueFormat="DD.MM.YYYY" clearable {...form.getInputProps('price_date')} />
-          </SimpleGrid>
-          <TextInput label="Hisoblash asosi" placeholder="Masalan: 4 kishi × 6 kun" {...form.getInputProps('basis')} />
-          <Textarea label="Izoh" autosize minRows={1} {...form.getInputProps('note')} />
-          <ApiErrorAlert error={save.error} />
-          <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>
-              Bekor qilish
-            </Button>
-            <Button type="submit" loading={save.isPending}>
-              Saqlash
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
   )
 }
 
@@ -601,57 +499,6 @@ function MaterialsTab({ e, onChange }: { e: EstimateDetail; onChange: (e: Estima
       )}
       {editing && <RecoveryModal row={editing} currency={e.version.currency} onClose={() => setEditing(null)} onSaved={onChange} />}
     </Paper>
-  )
-}
-
-function RecoveryModal({ row, currency, onClose, onSaved }: { row: RecoveryRow; currency: string; onClose: () => void; onSaved: (e: EstimateDetail) => void }) {
-  const form = useForm({
-    initialValues: {
-      expected_recovery_percent: row.expected_recovery_percent ? Number(row.expected_recovery_percent) : ('' as number | ''),
-      unit_price: row.unit_price ? Number(row.unit_price) : ('' as number | ''),
-      price_source: row.price_source ?? '',
-      price_date: row.price_date ?? (null as string | null),
-      note: row.note ?? '',
-    },
-  })
-  const save = useMutation({
-    mutationFn: async (v: typeof form.values) =>
-      (await api.put<{ data: EstimateDetail }>(`/estimate-recovery/${row.id}`, {
-        expected_recovery_percent: v.expected_recovery_percent === '' ? null : v.expected_recovery_percent,
-        unit_price: v.unit_price === '' ? null : v.unit_price,
-        price_currency: v.unit_price === '' ? null : currency,
-        price_source: v.price_source || null,
-        price_date: v.price_date,
-        note: v.note || null,
-      })).data.data,
-    onSuccess: (next) => {
-      onSaved(next)
-      onClose()
-    },
-    onError: (err) => err instanceof ApiError && form.setErrors(Object.fromEntries(Object.entries(err.fieldErrors).map(([k, v]) => [k, v[0]]))),
-  })
-
-  return (
-    <Modal opened onClose={onClose} title={<Text fw={600}>{row.name}: omborga topshirish prognozi</Text>}>
-      <form onSubmit={form.onSubmit((v) => save.mutate(v))} noValidate>
-        <Stack gap="sm">
-          <NumberInput label="Omborga yetib borishi kutilayotgan ulush, %" description="Bo'sh — kiritilmagan (taxmin qilinmaydi)" min={0} max={100} decimalScale={2} {...form.getInputProps('expected_recovery_percent')} />
-          <NumberInput label={`Birlik bahosi, ${currency}/${unitLabel(row.unit)}`} description="Faqat buxgalteriya yoki ombor tasdiqlagan baho" min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('unit_price')} />
-          <TextInput label="Baho manbasi" {...form.getInputProps('price_source')} />
-          <DateInput label="Baho sanasi" valueFormat="DD.MM.YYYY" clearable {...form.getInputProps('price_date')} />
-          <Textarea label="Izoh" autosize {...form.getInputProps('note')} />
-          <ApiErrorAlert error={save.error} />
-          <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>
-              Bekor qilish
-            </Button>
-            <Button type="submit" loading={save.isPending}>
-              Saqlash
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
   )
 }
 

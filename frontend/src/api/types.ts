@@ -1154,6 +1154,8 @@ export interface EstimateTotals {
   segments_count: number
   cable_count: number
   route_m: Decimal | null
+  /** Route that still has cable to take out (norms per route metre apply to it); absent in older snapshots */
+  work_route_m?: Decimal | null
   baseline_m: Decimal | null
   historical_m: Decimal
   other_m: Decimal
@@ -1178,6 +1180,10 @@ export interface EstimateLine {
   norm_value: Decimal | null
   norm_source: string | null
   quantity: Decimal | null
+  /** Remaining cable-m a hand-entered quantity was entered for */
+  quantity_scope_m: Decimal | null
+  /** The volume changed since the quantity was entered: someone has to look at it again */
+  needs_review: boolean
   /** null = "narx kiritilmagan" */
   unit_price: Decimal | null
   price_source: string | null

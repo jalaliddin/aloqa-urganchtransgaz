@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Models\WarehouseRecoveryEstimate;
 use App\Support\Decimal;
 use App\Support\Format;
+use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -52,7 +53,9 @@ final class EstimateService
         'remaining' => "Demontaj uchun qoldiq = boshlang'ich − tarixiy demontaj − platformadagi demontaj − tasdiqlangan o'g'irlik/yo'qotish − boshqa kamaytirishlar",
         'material' => 'Nazariy material miqdori = qoldiq kabel-metr × 1 metrga material miqdori',
         'line' => 'Satr summasi = miqdor × birlik narxi (narx kiritilmagan satr summaga qo\'shilmaydi)',
-        'norm' => 'Normativ miqdor = norma × qoldiq kabel-metr (yoki trassa-metr)',
+        'norm' => 'Normativ miqdor = norma × qoldiq kabel-metr (yoki ish trassasi, trassa-metr)',
+        'work_route' => "Ish trassasi = har bir uchastkada trassa uzunligi × undagi kabellarning eng katta qoldiq ulushi (parallel kabellar bitta transheyada); kabeli qolmagan uchastka qo'shilmaydi",
+        'manual' => "Qo'lda kiritilgan miqdor qaysi hajm (qoldiq kabel-metr) uchun kiritilgani saqlanadi; hajm o'zgarsa miqdor qayta ko'rib chiqilmaguncha smeta tekshiruvga yuborilmaydi",
         'per_metre' => '1 kabel-metr xarajati = jami smeta / qoldiq kabel-metr',
     ];
 
@@ -169,10 +172,26 @@ final class EstimateService
             ];
         }
 
+        // Route that still has cable to take out (for norms per trench metre): per segment, its route × the largest
+        // remaining share among its cables — parallel cables lie in one trench. A segment with nothing left adds nothing;
+        // an unknown length leaves the whole figure unknown (never guessed).
+        $workRoute = $cableRows->groupBy('segment_id')->map(function (Collection $group) {
+            $route = $group->first()['route_m'];
+            $shares = $group->map(fn (array $r) => $r['remaining_m'] === null || $r['baseline_m'] === null ? null
+                : (Decimal::of($r['baseline_m'])->isPositive() ? Decimal::of($r['remaining_m'])->dividedBy(Decimal::of($r['baseline_m']), 6, RoundingMode::HalfUp) : BigDecimal::zero()));
+            if ($route === null || $shares->contains(null)) {
+                return null;
+            }
+            $largest = $shares->reduce(fn (BigDecimal $carry, BigDecimal $share) => $share->isGreaterThan($carry) ? $share : $carry, BigDecimal::zero());
+
+            return (string) Decimal::of($route)->multipliedBy(BigDecimal::min($largest, BigDecimal::one()))->toScale(2, RoundingMode::HalfUp);
+        });
+
         $totals = [
             'segments_count' => $segments->count(),
             'cable_count' => $cables->count(),
             'route_m' => $route->contains(null) ? null : Decimal::sum($route),
+            'work_route_m' => $workRoute->contains(null) ? null : Decimal::sum($workRoute),
             ...collect(['baseline_m', 'historical_m', 'other_m', 'platform_m', 'theft_m', 'present_m', 'remaining_m', 'uncertain_m'])
                 ->mapWithKeys(fn ($k) => [$k => in_array($k, ['baseline_m', 'present_m', 'remaining_m'], true) && collect($rows)->pluck($k)->contains(null)
                     ? null
@@ -233,10 +252,35 @@ final class EstimateService
         if ($line->unit_price !== null && blank($line->price_source)) {
             throw ValidationException::withMessages(['price_source' => ['Narx manbasini kiriting (tarif, shartnoma, prays-list).']]);
         }
+        // A quantity entered by hand is entered (or confirmed) for the current volume of work
+        $line->quantity_scope_m = $method === EstimateQuantityMethod::Manual && $line->quantity !== null
+            ? ($version->snapshot['totals']['remaining_m'] ?? null) : null;
         $this->computeLine($line, $version)->save();
         $this->refreshWarnings($version);
 
         return $line;
+    }
+
+    /**
+     * Lines whose quantity was entered by hand for another volume of work than the current one (a variant with another
+     * scope, a new version after registry changes): the quantity is not scaled silently, someone has to look at it.
+     *
+     * @return Collection<int, DismantlingEstimateLine>
+     */
+    public function linesToReview(DismantlingEstimateVersion $version): Collection
+    {
+        $remaining = $version->snapshot['totals']['remaining_m'] ?? null;
+        if ($remaining === null) {
+            return collect();
+        }
+
+        return $version->lines()->get()->filter(fn (DismantlingEstimateLine $l) => self::needsReview($l, $remaining))->values();
+    }
+
+    public static function needsReview(DismantlingEstimateLine $line, ?string $remaining): bool
+    {
+        return $remaining !== null && $line->quantity_method === EstimateQuantityMethod::Manual && $line->quantity !== null
+            && $line->quantity_scope_m !== null && Decimal::of((string) $line->quantity_scope_m)->compareTo(Decimal::of($remaining)) !== 0;
     }
 
     public function deleteLine(DismantlingEstimateLine $line): void
@@ -273,6 +317,14 @@ final class EstimateService
         }
         // What reviewers check is the calculation at submission
         $this->calculate($version, $user);
+        $stale = $this->linesToReview($version);
+        if ($stale->isNotEmpty()) {
+            throw new BusinessRuleException(
+                "Qo'lda kiritilgan miqdorlar boshqa hajm uchun kiritilgan: ".$stale->map(fn ($l) => "«{$l->description}» (".Format::number((string) $l->quantity_scope_m, 2).' kabel-m uchun)')->join(', ')
+                .'. Hozirgi hajm '.Format::number($version->snapshot['totals']['remaining_m'], 2).' kabel-m: har bir satrni ochib, miqdorni tekshiring va saqlang.',
+                rule: 'manual_quantity_review',
+            );
+        }
         $from = $version->status;
         $version->forceFill([
             'status' => EstimateStatus::InReview, 'submitted_by' => $user->id, 'submitted_at' => now(),
@@ -632,7 +684,7 @@ final class EstimateService
         $totals = $version->snapshot['totals'] ?? [];
         $method = $line->quantity_method ?? EstimateQuantityMethod::Manual;
         if ($method !== EstimateQuantityMethod::Manual) {
-            $metres = $method === EstimateQuantityMethod::PerPhysicalMetre ? ($totals['remaining_m'] ?? null) : ($totals['route_m'] ?? null);
+            $metres = $method === EstimateQuantityMethod::PerPhysicalMetre ? ($totals['remaining_m'] ?? null) : self::workRoute($totals);
             $line->quantity = $metres === null || $line->norm_value === null ? null
                 : (string) Decimal::of((string) $line->norm_value, 6)->multipliedBy(Decimal::of($metres))->toScale(3, RoundingMode::HalfUp);
         }
@@ -641,6 +693,16 @@ final class EstimateService
             : (string) Decimal::of((string) $line->quantity, 3)->multipliedBy(Decimal::of((string) $line->unit_price, 2))->toScale(2, RoundingMode::HalfUp);
 
         return $line;
+    }
+
+    /**
+     * Trench metres a norm per route metre applies to. Snapshots made before the work route was kept use the full route.
+     *
+     * @param  array<string, mixed>  $totals
+     */
+    public static function workRoute(array $totals): ?string
+    {
+        return array_key_exists('work_route_m', $totals) ? $totals['work_route_m'] : ($totals['route_m'] ?? null);
     }
 
     private function computeRecovery(WarehouseRecoveryEstimate $row): WarehouseRecoveryEstimate
@@ -719,6 +781,16 @@ final class EstimateService
         if ($unpriced > 0) {
             $warnings[] = ['level' => 'warning', 'message' => "{$unpriced} ta satrda narx kiritilmagan: jami smeta to'liq emas (0 so'm deb olinmagan)."];
         }
+        $stale = $this->linesToReview($version);
+        if ($stale->isNotEmpty()) {
+            $warnings[] = ['level' => 'warning', 'message' => $stale->count()." ta satrda qo'lda kiritilgan miqdor boshqa hajm uchun (".$stale->map(fn ($l) => Format::number((string) $l->quantity_scope_m, 2))->unique()->join(', ')
+                .' kabel-m) kiritilgan, hozir '.Format::number($totals['remaining_m'], 2).' kabel-m: miqdorlarni tekshiring (avtomatik o\'zgartirilmaydi).'];
+        }
+        $workRoute = self::workRoute($totals);
+        if ($workRoute !== null && ($totals['route_m'] ?? null) !== null && Decimal::of($workRoute)->isLessThan(Decimal::of($totals['route_m']))
+            && $version->lines()->where('quantity_method', EstimateQuantityMethod::PerRouteMetre->value)->exists()) {
+            $warnings[] = ['level' => 'info', 'message' => 'Trassa-metr normalari faqat kabel qolgan qismga qo\'llandi: ish trassasi '.Format::metres($workRoute).' (to\'liq trassa '.Format::metres($totals['route_m']).').'];
+        }
         $noQuantity = $version->lines()->whereNull('quantity')->count();
         if ($noQuantity > 0) {
             $warnings[] = ['level' => 'warning', 'message' => "{$noQuantity} ta satrda miqdor aniqlanmagan (norma uchun uzunlik noma'lum)."];
@@ -755,8 +827,14 @@ final class EstimateService
     private function copyInputs(DismantlingEstimateVersion $source, DismantlingEstimateVersion $target): void
     {
         $target->forceFill(['feasibility' => $source->feasibility])->save();
+        $sourceRemaining = $source->snapshot['totals']['remaining_m'] ?? null;
         foreach ($source->lines()->get() as $line) {
-            $target->lines()->create(Arr::only($line->getAttributes(), [...self::LINE_FIELDS, 'amount']));
+            $manual = $line->quantity_method === EstimateQuantityMethod::Manual && $line->quantity !== null;
+            $target->lines()->create([
+                ...Arr::only($line->getAttributes(), [...self::LINE_FIELDS, 'amount']),
+                // The volume a hand-entered quantity belongs to travels with it: the target's own volume may differ
+                'quantity_scope_m' => $manual ? ($line->quantity_scope_m ?? $sourceRemaining) : null,
+            ]);
         }
         foreach ($source->recovery()->get() as $row) {
             // Only the user's inputs; quantities come from the target's own calculation

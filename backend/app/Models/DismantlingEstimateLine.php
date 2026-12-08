@@ -13,7 +13,7 @@ class DismantlingEstimateLine extends Model
 {
     protected $fillable = [
         'version_id', 'category_id', 'description', 'unit_id', 'quantity_method', 'norm_value', 'norm_source', 'quantity',
-        'unit_price', 'price_source', 'price_date', 'amount', 'basis', 'responsible_organization_id', 'note', 'sort_order',
+        'quantity_scope_m', 'unit_price', 'price_source', 'price_date', 'amount', 'basis', 'responsible_organization_id', 'note', 'sort_order',
     ];
 
     protected function casts(): array
@@ -22,6 +22,7 @@ class DismantlingEstimateLine extends Model
             'quantity_method' => EstimateQuantityMethod::class,
             'norm_value' => 'decimal:6',
             'quantity' => 'decimal:3',
+            'quantity_scope_m' => 'decimal:2',
             'unit_price' => 'decimal:2',
             'amount' => 'decimal:2',
             'price_date' => 'date',

@@ -240,12 +240,59 @@ class DismantlingEstimateTest extends FeatureTestCase
         $this->assertNull($this->getJson('/api/dashboard')->json('data.estimates'));
     }
 
+    public function test_route_norms_count_only_the_route_that_still_has_cable(): void
+    {
+        [$data, $url] = $this->estimate();
+        // Cable 1: 300 of 1 000 m left; cable 2: 950 of 1 000 m. One trench: 1 000 × 0.95 = 950 route-m still to dig
+        $this->assertSame('1000.00', $data['version']['snapshot']['totals']['route_m']);
+        $this->assertSame('950.00', $data['version']['snapshot']['totals']['work_route_m']);
+        $data = $this->postJson("{$url}/lines", [
+            'category_id' => $this->id(DismantlingExpenseCategory::class, 'machinery'), 'description' => 'Ekskavator', 'unit_id' => $this->id(MeasurementUnit::class, 'machine_hour'),
+            'quantity_method' => 'per_route_metre', 'norm_value' => '0.02', 'norm_source' => 'TEST norma № 2', 'unit_price' => '380000', 'price_source' => 'TEST tarif',
+        ])->assertCreated()->json('data');
+        $line = collect($data['version']['lines'])->firstWhere('description', 'Ekskavator');
+        $this->assertSame('19.000', $line['quantity'], '0.02 × 950, not × 1 000');
+        $this->assertSame('7220000.00', $line['amount']);
+        $this->assertSame('0,02 mashina-soat × 950 trassa-m = 19 mashina-soat', $line['formula']);
+        $this->assertSame("6 reys (qo'lda kiritilgan)", collect($data['version']['lines'])->firstWhere('description', 'Kabel tashish')['formula']);
+        $this->assertStringContainsString('ish trassasi 950', collect($data['version']['snapshot']['warnings'])->pluck('message')->join(' '));
+    }
+
+    public function test_a_hand_entered_quantity_is_reviewed_when_the_volume_changes(): void
+    {
+        [$data, $url] = $this->estimate();
+        $vehicle = collect($data['version']['lines'])->firstWhere('description', 'Kabel tashish');
+        $this->assertSame('1250.00', $vehicle['quantity_scope_m'], '6 trips were entered for 1 250 cable-m');
+        $this->assertFalse($vehicle['needs_review']);
+
+        // Variant B: only cable 2 (950 m). The norm line follows the volume by itself; the 6 trips are not scaled silently
+        $b = $this->postJson("{$url}/variant", ['variant_label' => 'B: faqat 2-kabel', 'selection' => ['cable_ids' => [$this->segment->cables[1]->id]]])->assertCreated()->json('data');
+        $lines = collect($b['version']['lines'])->keyBy('description');
+        $this->assertSame('3.800', $lines['Brigada ish haqi']['quantity'], '0.004 × 950');
+        $this->assertFalse($lines['Brigada ish haqi']['needs_review']);
+        $this->assertSame('6.000', $lines['Kabel tashish']['quantity']);
+        $this->assertTrue($lines['Kabel tashish']['needs_review']);
+        $this->assertStringContainsString('boshqa hajm uchun (1 250 kabel-m)', collect($b['version']['snapshot']['warnings'])->pluck('message')->join(' '));
+
+        $bUrl = "/api/estimates/{$b['id']}/versions/{$b['version']['id']}";
+        $this->putJson("/api/estimate-lines/{$lines['Brigada ish haqi']['id']}", ['unit_price' => '320000', 'price_source' => 'TEST stavka'])->assertOk();
+        $this->postJson("{$bUrl}/submit")->assertStatus(422)->assertJsonPath('code', 'manual_quantity_review');
+
+        // Looked at and saved for this volume: 5 trips for 950 cable-m
+        $b = $this->putJson("/api/estimate-lines/{$lines['Kabel tashish']['id']}", ['quantity' => '5'])->assertOk()->json('data');
+        $vehicle = collect($b['version']['lines'])->firstWhere('description', 'Kabel tashish');
+        $this->assertSame('950.00', $vehicle['quantity_scope_m']);
+        $this->assertFalse($vehicle['needs_review']);
+        $this->postJson("{$bUrl}/submit")->assertOk();
+    }
+
     public function test_a_cable_left_in_place_is_not_planned(): void
     {
         $this->segment->cables[1]->forceFill(['dismantling_status' => 'left_in_place'])->save();
         $this->login($this->manager);
         $data = $this->postJson('/api/estimates', ['title' => 'TEST', 'organization_id' => $this->org->id, 'selection' => ['segment_ids' => [$this->segment->id]]])->assertCreated()->json('data');
         $this->assertSame('300.00', $data['version']['snapshot']['totals']['remaining_m']);
+        $this->assertSame('300.00', $data['version']['snapshot']['totals']['work_route_m'], 'only cable 1 is left to dig out: 1 000 × 0.3');
         $this->assertStringContainsString('joyida qoldirish', collect($data['version']['snapshot']['warnings'])->pluck('message')->join(' '));
         $this->assertNotNull(DismantlingEstimate::query()->find($data['id'])->currentVersion->snapshot);
     }

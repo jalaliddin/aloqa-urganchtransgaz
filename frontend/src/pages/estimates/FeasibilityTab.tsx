@@ -13,7 +13,9 @@ import type { EstimateDetail, FeasibilityAnalysis, FeasibilityCheck, Feasibility
 import { notifyError, notifySuccess } from '@/components/common/notify'
 import { ApiErrorAlert, ErrorState, PageSkeleton } from '@/components/common/States'
 import { SERIES } from '@/lib/chartPalette'
-import { formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatPercent, unitLabel } from '@/lib/format'
+import { Calculation } from '@/components/common/Calculation'
+import { add, multiply } from '@/lib/decimal'
+import { formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatPercent, formatTrimmed, unitLabel } from '@/lib/format'
 import { EXCHANGE_COLOR, moneyRange, recommendationDetail, signedMoney, VERDICT_STYLE } from './feasibilityFormat'
 
 interface Response {
@@ -311,6 +313,9 @@ export function FeasibilityTab({ e }: { e: EstimateDetail }) {
         <InputsModal
           base={base}
           inputs={f.inputs}
+          remaining={f.remaining_m}
+          ownCostPerM={f.per_metre.cost_complete ? f.per_metre.cost_lo : null}
+          ownCost={f.variants.find((x) => x.key === 'own')?.cost_hi ?? null}
           onClose={() => setEditing(false)}
           onSaved={(next) => {
             queryClient.setQueryData(key, next)
@@ -686,7 +691,9 @@ function SegmentsPanel({ f }: { f: FeasibilityAnalysis }) {
 const toNum = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? ('' as const) : Number(v))
 
 /** Inputs of the variants: what a contractor asks, exchange terms, cost of leaving the cable in place. */
-function InputsModal({ base, inputs, onClose, onSaved }: { base: string; inputs: FeasibilityAnalysis['inputs']; onClose: () => void; onSaved: (r: Response) => void }) {
+function InputsModal({
+  base, inputs, remaining, ownCostPerM, ownCost, onClose, onSaved,
+}: { base: string; inputs: FeasibilityAnalysis['inputs']; remaining: string | null; ownCostPerM: string | null; ownCost: string | null; onClose: () => void; onSaved: (r: Response) => void }) {
   const form = useForm({
     initialValues: {
       value_basis: inputs.value_basis,
@@ -701,6 +708,10 @@ function InputsModal({ base, inputs, onClose, onSaved }: { base: string; inputs:
       leave_annual_cost: toNum(inputs.leave_annual_cost),
       leave_years: toNum(inputs.leave_years),
       note: inputs.note ?? '',
+    },
+    validate: {
+      contractor_price_source: (v, values) => (values.contractor_price_per_m !== '' && v.trim() === '' ? 'Narx qayerdan olinganini yozing: taklif, tender' : null),
+      leave_years: (v, values) => (values.leave_annual_cost !== '' && v === '' ? 'Necha yil qoldirilishini kiriting' : null),
     },
   })
   const save = useMutation({
@@ -718,19 +729,33 @@ function InputsModal({ base, inputs, onClose, onSaved }: { base: string; inputs:
   const money = (field: keyof typeof form.values, label: string, description?: string) => (
     <NumberInput label={label} description={description} min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps(field)} />
   )
+  const v = form.values
+  const m = formatTrimmed(remaining, 2)
+  const q = (x: string | number | '' | null) => (x === '' || x === null ? '?' : formatTrimmed(x, 2))
+
+  // The same arithmetic the analysis makes, shown while typing (the analysis itself is computed on the server)
+  const contractorWork = multiply(v.contractor_price_per_m, remaining, 2)
+  const contractorTotal = contractorWork === null ? null : add(2, contractorWork, v.contractor_supervision_cost)
+  // Not entered: the analysis takes the buyer's cost equal to our whole estimate (not a rounded per-metre figure)
+  const buyerOwn = v.exchange_buyer_cost_per_m === ''
+  const buyerTotal = buyerOwn ? ownCost : multiply(v.exchange_buyer_cost_per_m, remaining, 2)
+  const leaveTotal = multiply(v.leave_annual_cost, v.leave_years, 2)
 
   return (
     <Modal opened onClose={onClose} size="xl" title={<Text fw={600}>Variantlarni solishtirish uchun ma'lumotlar</Text>}>
-      <form onSubmit={form.onSubmit((v) => save.mutate(v))} noValidate>
-        <Stack gap="md">
+      <form onSubmit={form.onSubmit((values) => save.mutate(values))} noValidate>
+        <Stack gap="lg">
           <Alert variant="light" color="blue" icon={<IconInfoCircle size={18} />}>
-            Bo'sh maydon — kiritilmagan: hisob-kitobda bu xarajat yo'q deb olinmaydi, xulosada alohida aytiladi. Narx va tariflarni tizim o'ylab
-            topmaydi — ularni tasdiqlangan manbadan kiriting.
+            Bo'sh maydon — kiritilmagan: bu xarajat yo'q (0) deb olinmaydi, xulosada alohida aytiladi. Narx va tariflarni tizim o'ylab topmaydi —
+            ularni tasdiqlangan manbadan kiriting. Hisob {m} kabel-m demontaj qilinadigan kabel uchun.
           </Alert>
-          <Group grow align="flex-start">
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <div>
-              <Text size="sm" fw={500} mb={4}>
-                Qiymat qanday hisoblanadi
+              <Text size="sm" fw={500}>
+                Material qiymati qanday hisoblanadi
+              </Text>
+              <Text size="xs" c="dimmed" mb={4}>
+                Metallarga ajratib — mis, qo'rg'oshin va boshqalar alohida topshiriladi. Butun kabel — kabel kesilmasdan sotiladi.
               </Text>
               <SegmentedControl
                 fullWidth
@@ -741,28 +766,67 @@ function InputsModal({ base, inputs, onClose, onSaved }: { base: string; inputs:
                 {...form.getInputProps('value_basis')}
               />
             </div>
-            <NumberInput label="Xulosa chegarasi, ±%" description="Shu oraliqda natija «chegarada»" min={0} max={50} decimalScale={2} {...form.getInputProps('margin_percent')} />
-          </Group>
-          <Section title="B. Pudratchi orqali">
+            <NumberInput
+              label="Xulosa chegarasi, ±%"
+              description="Material qiymati xarajatdan shu foizdan kam farq qilsa, natija «chegarada» deyiladi (aniq ha/yo'q emas)"
+              min={0}
+              max={50}
+              decimalScale={2}
+              {...form.getInputProps('margin_percent')}
+            />
+          </SimpleGrid>
+
+          <Section title="B. Pudratchi orqali — ishni pudratchi bajaradi, materiallar bizda qoladi">
             <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              {money('contractor_price_per_m', '1 kabel-metr narxi, so\'m')}
-              <TextInput label="Narx manbasi" placeholder="Taklif, tender, shartnoma" {...form.getInputProps('contractor_price_source')} />
-              {money('contractor_supervision_cost', 'Bizning nazorat xarajatimiz, so\'m')}
+              {money('contractor_price_per_m', "1 kabel-metr narxi, so'm", 'Pudratchi taklifi yoki tender natijasi')}
+              <TextInput label="Narx manbasi" required={v.contractor_price_per_m !== ''} placeholder="Taklif, tender, shartnoma" {...form.getInputProps('contractor_price_source')} />
+              {money('contractor_supervision_cost', "Bizning nazorat xarajatimiz, so'm", 'Texnik nazorat, ishni qabul qilish — jami summa')}
             </SimpleGrid>
+            <Box mt="xs">
+              <Calculation
+                title="Pudratchi varianti xarajati"
+                steps={[
+                  { label: 'Pudratchiga', expression: `${q(v.contractor_price_per_m)} so'm × ${m} kabel-m`, result: contractorWork === null ? null : `${formatTrimmed(contractorWork, 2)} so'm`, missing: v.contractor_price_per_m === '' ? 'Narx kiritilmagan: variant taqqoslanmaydi' : "Uzunlik noma'lum" },
+                  { label: 'Jami xarajat', expression: `+ nazorat ${v.contractor_supervision_cost === '' ? "(kiritilmagan — hisobga olinmaydi)" : `${q(v.contractor_supervision_cost)} so'm`}`, result: contractorTotal === null ? null : `${formatTrimmed(contractorTotal, 2)} so'm`, strong: true },
+                ]}
+              />
+            </Box>
           </Section>
-          <Section title="C. Birja savdosi (xaridor o'zi demontaj qiladi)">
+
+          <Section title="C. Birja savdosi — kabel joyida sotiladi, xaridor o'zi demontaj qiladi">
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              <NumberInput label="Birja yig'imi, %" min={0} max={100} decimalScale={4} {...form.getInputProps('exchange_commission_percent')} />
-              {money('exchange_own_costs', 'Bizning tayyorlash va nazorat xarajatimiz, so\'m')}
-              {money('exchange_buyer_cost_per_m', 'Xaridorning 1 kabel-metr demontaj xarajati, so\'m', "Bo'sh — bizning smetaga teng deb olinadi")}
-              <NumberInput label="Xaridor kutadigan foyda, %" description="Boshlang'ich narx shuncha past qo'yiladi" min={0} max={99} decimalScale={2} {...form.getInputProps('exchange_buyer_margin_percent')} />
+              {money('exchange_buyer_cost_per_m', "Xaridorning 1 kabel-metr demontaj xarajati, so'm", ownCostPerM === null ? "Bo'sh — bizning smetaga teng deb olinadi" : `Bo'sh — bizning smetaga teng: ${formatTrimmed(ownCostPerM, 2)} so'm/m`)}
+              <NumberInput label="Xaridor kutadigan foyda, %" description="Boshlang'ich narx shuncha past qo'yiladi, aks holda xaridor qatnashmaydi" min={0} max={99} decimalScale={2} {...form.getInputProps('exchange_buyer_margin_percent')} />
+              <NumberInput label="Birja yig'imi, %" description="Sotuv narxidan ushlanadi" min={0} max={100} decimalScale={4} {...form.getInputProps('exchange_commission_percent')} />
+              {money('exchange_own_costs', "Bizning tayyorlash va nazorat xarajatimiz, so'm", 'Lot hujjatlari, baholash, demontajni nazorat — jami summa')}
             </SimpleGrid>
+            <Box mt="xs">
+              <Calculation
+                title="Xaridor nima to'lashi mumkin"
+                steps={[
+                  {
+                    label: 'Xaridor xarajati',
+                    expression: buyerOwn ? 'bizning smetamizga teng (xarajat satrlari jami)' : `${q(v.exchange_buyer_cost_per_m)} so'm × ${m} kabel-m`,
+                    result: buyerTotal === null ? null : `${formatTrimmed(buyerTotal, 2)} so'm`,
+                    missing: "Xaridor xarajati noma'lum: smeta satrlarini to'ldiring yoki 1 kabel-metr xarajatini kiriting",
+                  },
+                ]}
+                footnote="Eng yuqori narx = material qiymati − xaridor xarajati. Boshlang'ich narx = eng yuqori narx × (1 − xaridor foydasi). Bizga tushum = boshlang'ich narx − birja yig'imi − bizning xarajat."
+              />
+            </Box>
           </Section>
-          <Section title="D. Joyida qoldirish">
+
+          <Section title="D. Joyida qoldirish — demontaj qilinmaydi, kabel qo'riqlanadi">
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              {money('leave_annual_cost', "Yillik nazorat / qo'riqlash xarajati, so'm")}
-              <NumberInput label="Necha yil" min={1} max={50} allowDecimal={false} {...form.getInputProps('leave_years')} />
+              {money('leave_annual_cost', "Yillik nazorat / qo'riqlash xarajati, so'm", "Kiritilmasa 0 deb ko'rsatiladi va bu xulosada aytiladi")}
+              <NumberInput label="Necha yil" description="Kabel qancha vaqt joyida turadi" required={v.leave_annual_cost !== ''} min={1} max={50} allowDecimal={false} {...form.getInputProps('leave_years')} />
             </SimpleGrid>
+            <Box mt="xs">
+              <Calculation
+                title="Joyida qoldirish xarajati"
+                steps={[{ label: 'Jami', expression: `${q(v.leave_annual_cost)} so'm × ${v.leave_years === '' ? '?' : v.leave_years} yil`, result: leaveTotal === null ? null : `${formatTrimmed(leaveTotal, 2)} so'm`, missing: "Kiritilmagan: 0 deb ko'rsatiladi", strong: true }]}
+              />
+            </Box>
           </Section>
           <Textarea label="Izoh" autosize minRows={2} {...form.getInputProps('note')} />
           <ApiErrorAlert error={save.error} />

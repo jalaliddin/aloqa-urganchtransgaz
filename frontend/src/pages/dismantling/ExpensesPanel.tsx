@@ -15,9 +15,11 @@ import { useAuth } from '@/auth/AuthContext'
 import { DocumentsPanel } from '@/components/common/DocumentsPanel'
 import { notifyError, notifySuccess } from '@/components/common/notify'
 import { ReasonModal } from '@/components/common/ReasonModal'
+import { Calculation } from '@/components/common/Calculation'
 import { ApiErrorAlert, EmptyState, ErrorState, PageSkeleton } from '@/components/common/States'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { formatDate, formatLength, formatMoney, formatMoneyPerMetre, formatNumber } from '@/lib/format'
+import { add, multiply, scale } from '@/lib/decimal'
+import { formatDate, formatLength, formatMoney, formatMoneyPerMetre, formatNumber, formatTrimmed } from '@/lib/format'
 
 const EXPENSE_DOCUMENTS = ['timesheet', 'waybill', 'fuel_receipt', 'service_act', 'contract', 'payment_document']
 
@@ -35,9 +37,8 @@ function useExpenseDictionaries() {
   return { categories: categories.data ?? [], units: units.data ?? [] }
 }
 
-/** Exact cents on the client only for the preview; the server computes the stored amount. */
-const previewAmount = (quantity: number | '', price: number | '') =>
-  quantity === '' || price === '' ? null : Math.round(Number(quantity) * Number(price) * 100) / 100
+/** Preview with the server's rule (exact decimals, half-up to the tiyin); the server computes the stored amount. */
+const previewAmount = (quantity: number | '', price: number | '') => multiply(quantity, price, 2)
 
 /**
  * Expenses of a dismantling order: entry → review → approval (by another person) → allocation over the
@@ -365,6 +366,7 @@ function ExpenseFormModal({ order, expense, onClose, onSaved }: { order: Dismant
     .map((u) => ({ value: String(u.id), label: u.name }))
   const shareSum = form.values.shares.reduce((sum, s) => sum + (s.share_percent === '' ? 0 : Number(s.share_percent)), 0)
   const preview = previewAmount(form.values.quantity, form.values.unit_price)
+  const unitName = units.find((u) => String(u.id) === form.values.unit_id)?.name ?? 'birlik'
   const cablesOf = (segmentId: string | null) => segments.find((s) => String(s.id) === segmentId)?.cables ?? []
 
   const save = useMutation({
@@ -425,16 +427,22 @@ function ExpenseFormModal({ order, expense, onClose, onSaved }: { order: Dismant
           </SimpleGrid>
           <TextInput label="Tavsif" required placeholder="Masalan: ekskavator ijarasi, 3-uchastka" {...form.getInputProps('description')} />
           <SimpleGrid cols={{ base: 1, sm: 3 }}>
-            <NumberInput label="Miqdor" required min={0} decimalScale={3} thousandSeparator=" " {...form.getInputProps('quantity')} />
             <Select label="O'lchov birligi" required data={unitOptions} {...form.getInputProps('unit_id')} />
-            <NumberInput label="Birlik narxi, so'm" required min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('unit_price')} />
+            <NumberInput label={`Miqdor, ${unitName}`} required min={0} decimalScale={3} thousandSeparator=" " {...form.getInputProps('quantity')} />
+            <NumberInput label={`1 ${unitName} narxi, so'm`} description="Hujjatdagi narx: chek, shartnoma, tabel" required min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('unit_price')} />
           </SimpleGrid>
-          <Text size="sm">
-            Summa: <b>{preview === null ? '—' : formatMoney(preview)}</b>{' '}
-            <Text span size="xs" c="dimmed">
-              (saqlashda server qayta hisoblaydi)
-            </Text>
-          </Text>
+          <Calculation
+            steps={[
+              {
+                label: 'Summa',
+                expression: `${form.values.quantity === '' ? '?' : formatTrimmed(form.values.quantity, 3)} ${unitName} × ${form.values.unit_price === '' ? '?' : formatTrimmed(form.values.unit_price, 2)} so'm`,
+                result: preview === null ? null : `${formatTrimmed(preview, 2)} so'm`,
+                missing: 'Miqdor va narxni kiriting',
+                strong: true,
+              },
+            ]}
+            footnote="Summani qo'lda kiritib bo'lmaydi: saqlanganda server xuddi shu qoida bilan hisoblaydi (tiyingacha yaxlitlash)."
+          />
 
           <div>
             <Text size="sm" fw={500} mb={4}>
@@ -498,7 +506,7 @@ function ExpenseFormModal({ order, expense, onClose, onSaved }: { order: Dismant
                   />
                   {preview !== null && share.share_percent !== '' && (
                     <Text size="xs" c="dimmed">
-                      ≈ {formatMoney(Math.round(preview * Number(share.share_percent)) / 100)}
+                      ≈ {formatMoney(scale(preview, share.share_percent, 100, 2))}
                     </Text>
                   )}
                 </Group>
@@ -575,9 +583,22 @@ function CorrectionModal({ expense, onClose, onSaved }: { expense: DismantlingEx
             <NumberInput label="Birlik narxi, so'm" required min={0} decimalScale={2} thousandSeparator=" " {...form.getInputProps('unit_price')} />
             <DateInput label="Sana" required valueFormat="DD.MM.YYYY" maxDate={dayjs().format('YYYY-MM-DD')} {...form.getInputProps('expense_date')} />
           </SimpleGrid>
-          <Text size="sm">
-            Tuzatish summasi: <b>{preview === null ? '—' : formatMoney(preview)}</b>
-          </Text>
+          <Calculation
+            steps={[
+              {
+                label: 'Tuzatish',
+                expression: `${form.values.quantity === '' ? '?' : formatTrimmed(form.values.quantity, 3)} ${expense.unit?.name ?? ''} × ${formatTrimmed(form.values.unit_price, 2)} so'm`,
+                result: preview === null ? null : `${formatTrimmed(preview, 2)} so'm`,
+                missing: 'Miqdor va narxni kiriting',
+              },
+              {
+                label: 'Tasdiqlangandan keyin',
+                expression: `asl ${formatTrimmed(expense.amount, 2)} so'm ${preview !== null && Number(preview) < 0 ? '−' : '+'} ${preview === null ? '?' : formatTrimmed(Math.abs(Number(preview)), 2)} so'm`,
+                result: preview === null ? null : `${formatTrimmed(add(2, expense.amount, preview), 2)} so'm`,
+                strong: true,
+              },
+            ]}
+          />
           <Textarea label="Sabab" required autosize minRows={2} {...form.getInputProps('note')} />
           <ApiErrorAlert error={save.error} />
           <Group justify="flex-end">

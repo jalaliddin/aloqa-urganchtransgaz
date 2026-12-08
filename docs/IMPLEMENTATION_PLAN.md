@@ -91,3 +91,12 @@ qo'shimcha: `suspended` (sabab majburiy), `leave_in_place_pending → left_in_pl
 | Bekor qilish | Faqat loyiha holatida, sabab bilan; o'chirilmaydi. Keyin yangi loyiha tayyorlash mumkin | audit |
 | Huquq | `decisions.manage` — rahbariyat va MGQB mas'uli (faqat o'z MGQB smetalari); ko'rish — `estimates.view` + smeta ko'rinishi. Hujjatlar bayonnoma/buyruq orqali shu qoidalar bilan | tashkilot izolyatsiyasi |
 | Eksport | Bayonnoma va buyruq PDF (imzolanmagan/ro'yxatga olinmagan nusxada "LOYIHA" belgisi); eksport va har bir holat o'zgarishi audit jurnaliga yoziladi | |
+
+## v6.1: xarajat hisob-kitobini tekshirish va kiritishni soddalashtirish
+
+| Mavzu | Qaror | Asos |
+|---|---|---|
+| Ish trassasi | Trassa-metr normasi `work_route_m` ga qo'llanadi: har uchastkada trassa × max(kabel qoldig'i / kabel boshlang'ich uzunligi), 1 dan oshmaydi; kabeli qolmagan (to'liq demontaj qilingan yoki joyida qoldirilgan) uchastka 0; uzunlik noma'lum bo'lsa natija noma'lum. To'liq trassa (`route_m`) ma'lumot uchun saqlanadi; eski snapshotlarda `work_route_m` bo'lmasa `route_m` olinadi | oldin 5 km trassaning 101 m qoldig'i uchun ekskavator butun 5 km ga hisoblanardi |
+| Qo'lda kiritilgan miqdor | `dismantling_estimate_lines.quantity_scope_m` — miqdor kiritilgan (tasdiqlangan) paytdagi qoldiq kabel-m. Variant/yangi versiyaga ko'chirilganda o'zi bilan boradi; joriy qoldiqdan farq qilsa — ogohlantirish, satrda belgi, `submit` 422 (`manual_quantity_review`). Satr saqlanganda joriy hajm yoziladi. Miqdor avtomatik masshtablanmaydi | oldin "faqat 1-uchastka" varianti butun liniya uchun kiritilgan 12 reys va 900 l yoqilg'i bilan hisoblanardi |
+| Formula matni | Satr formulasi birliklar bilan: "0,03 kishi-kun × 10 068 kabel-m = 302,04 kishi-kun", qo'lda — "12 reys (qo'lda kiritilgan)"; PDF/Excel eksportda ham | tekshiruvchi o'qib tekshira olishi |
+| Oldindan ko'rish | Formalarda hisob-kitob paneli; `lib/decimal.ts` — BigInt asosidagi aniq o'nlik ko'paytirish/bo'lish/qo'shish, server kabi HALF_UP; float ishlatilmaydi | 0,1 × 3, 1,005 kabi holatlarda tiyin farqi bo'lmasligi |

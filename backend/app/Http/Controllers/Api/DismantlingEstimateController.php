@@ -386,6 +386,9 @@ class DismantlingEstimateController extends Controller
                     'norm_value' => $d($l->norm_value),
                     'norm_source' => $l->norm_source,
                     'quantity' => $d($l->quantity),
+                    // The volume (remaining cable-m) a hand-entered quantity was entered for; review when it differs
+                    'quantity_scope_m' => $d($l->quantity_scope_m),
+                    'needs_review' => EstimateService::needsReview($l, $v->snapshot['totals']['remaining_m'] ?? null),
                     'unit_price' => $d($l->unit_price),
                     'price_source' => $l->price_source,
                     'price_date' => $l->price_date?->toDateString(),
@@ -446,16 +449,18 @@ class DismantlingEstimateController extends Controller
         ];
     }
 
+    /** How the quantity was found, in words a reader can check: "0,03 kishi-kun × 10 068 kabel-m = 302,04 kishi-kun". */
     private function formula(DismantlingEstimateLine $l, DismantlingEstimateVersion $v): string
     {
         $n = fn ($x, int $d) => $x === null ? "noma'lum" : Format::number((string) $x, $d);
-        $qty = $n($l->quantity, 3);
-        $price = $l->unit_price === null ? 'narx kiritilmagan' : Format::number((string) $l->unit_price, 2);
+        $unit = $l->unit?->name ?? '';
+        $qty = $l->quantity === null ? "noma'lum" : trim($n($l->quantity, 3).' '.$unit);
+        $totals = $v->snapshot['totals'] ?? [];
 
         return match ($l->quantity_method) {
-            EstimateQuantityMethod::PerPhysicalMetre => sprintf('%s × %s kabel-m = %s; × %s', $n($l->norm_value, 6), $n($v->snapshot['totals']['remaining_m'] ?? null, 2), $qty, $price),
-            EstimateQuantityMethod::PerRouteMetre => sprintf('%s × %s trassa-m = %s; × %s', $n($l->norm_value, 6), $n($v->snapshot['totals']['route_m'] ?? null, 2), $qty, $price),
-            default => sprintf('%s × %s', $qty, $price),
+            EstimateQuantityMethod::PerPhysicalMetre => sprintf('%s %s × %s kabel-m = %s', $n($l->norm_value, 6), $unit, $n($totals['remaining_m'] ?? null, 2), $qty),
+            EstimateQuantityMethod::PerRouteMetre => sprintf('%s %s × %s trassa-m = %s', $n($l->norm_value, 6), $unit, $n(EstimateService::workRoute($totals), 2), $qty),
+            default => $l->quantity === null ? 'Miqdor kiritilmagan' : "{$qty} (qo'lda kiritilgan)",
         };
     }
 
